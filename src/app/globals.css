@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+}
+
+@keyframes speakPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes soundBar {
+  0%,
+  100% {
+    height: 4px;
+  }
+  50% {
+    height: 16px;
+  }
+}
+
+.animate-speak-pulse {
+  animation: speakPulse 1.2s ease-in-out infinite;
+}
+
+.animate-sound-bar-1 {
+  animation: soundBar 0.55s ease-in-out infinite;
+}
+.animate-sound-bar-2 {
+  animation: soundBar 0.45s ease-in-out 0.15s infinite;
+}
+.animate-sound-bar-3 {
+  animation: soundBar 0.6s ease-in-out 0.25s infinite;
+}
+
+/* Optimized Print / PDF Styles for Official Evaluation Report */
+@media print {
+  @page {
+    size: letter;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 11px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-break-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-shadow-none {
+    box-shadow: none !important;
+  }
+}

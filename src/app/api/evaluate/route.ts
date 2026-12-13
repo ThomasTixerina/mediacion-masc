@@ -1,0 +1,127 @@
+import { NextResponse } from "next/server";
+import { ZodError } from "zod";
+import {
+  getGeminiClient,
+  MissingApiKeyError,
+  MODEL_PRO,
+  parseModelJson,
+} from "@/lib/gemini";
+import {
+  buildEvaluatorSystemPrompt,
+  buildEvaluatorUserPayload,
+} from "@/lib/prompts";
+import {
+  calculateRubricScore,
+  sanitizeRubricCriteria,
+} from "@/lib/rubric";
+import {
+  EvaluateRequestSchema,
+  EvaluationResponseSchema,
+  type RubricCriterionEvaluation,
+} from "@/types/mediation";
+
+export const maxDuration = 120;
+
+export async function POST(request: Request) {
+  try {
+    const body: unknown = await request.json();
+    const payload = EvaluateRequestSchema.parse(body);
+
+    const ai = getGeminiClient();
+
+    const response = await ai.models.generateContent({
+      model: MODEL_PRO,
+      contents: buildEvaluatorUserPayload(payload),
+      config: {
+        systemInstruction: buildEvaluatorSystemPrompt(),
+        responseMimeType: "application/json",
+        temperature: 0.2,
+      },
+    });
+
+    const parsed = parseModelJson(response.text) as Record<string, unknown>;
+
+    // Coerce any non-standard scores returned by the LLM to official discrete values (0, 1, 4, 5, "N/A")
+    if (Array.isArray(parsed.criterios)) {
+      parsed.criterios = parsed.criterios.map((raw) => {
+        const item = raw as Record<string, unknown>;
+        const id = Number(item.id);
+        let score: unknown = item.score;
+
+        if (score === "N/A" || score === "n/a" || score === "NA") {
+          score = id === 13 || id === 14 || id === 15 ? "N/A" : 0;
+        } else {
+          const num = Number(score);
+          if (num <= 0) score = 0;
+          else if (num <= 2) score = 1;
+          else if (num <= 4) score = 4;
+          else score = 5;
+        }
+
+        // Criterion 5 is self-assessed by default 4
+        if (id === 5) {
+          score = 4;
+        }
+
+        return {
+          id,
+          score,
+          observacion:
+            typeof item.observacion === "string" && item.observacion.trim()
+              ? item.observacion.trim()
+              : "Evaluado conforme a la transcripción de la sesión.",
+          evidencia:
+            typeof item.evidencia === "string" ? item.evidencia.trim() : "",
+        };
+      });
+
+      parsed.criterios = sanitizeRubricCriteria(
+        parsed.criterios as RubricCriterionEvaluation[]
+      );
+    }
+
+    const validated = EvaluationResponseSchema.parse(parsed);
+    const calculation = calculateRubricScore(validated.criterios);
+
+    return NextResponse.json({
+      evaluation: {
+        ...validated,
+        evaluadoEn: new Date().toISOString(),
+      },
+      summary: calculation,
+    });
+  } catch (error) {
+    if (error instanceof MissingApiKeyError) {
+      return NextResponse.json(
+        {
+          code: "MISSING_API_KEY",
+          error: error.message,
+        },
+        { status: 503 }
+      );
+    }
+
+    if (error instanceof ZodError) {
+      return NextResponse.json(
+        {
+          code: "VALIDATION_ERROR",
+          error: "La evaluación recibida no cumple con la rúbrica oficial de 20 criterios.",
+          details: error.flatten(),
+        },
+        { status: 400 }
+      );
+    }
+
+    console.error("[/api/evaluate] Error:", error);
+    return NextResponse.json(
+      {
+        code: "INTERNAL_ERROR",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Error al evaluar la sesión de mediación.",
+      },
+      { status: 500 }
+    );
+  }
+}
