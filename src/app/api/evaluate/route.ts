@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import {
+  generateContentWithFallback,
   getGeminiClient,
   MissingApiKeyError,
-  MODEL_PRO,
   parseModelJson,
+  PRO_MODEL_CANDIDATES,
 } from "@/lib/gemini";
 import {
   buildEvaluatorSystemPrompt,
@@ -29,8 +30,9 @@ export async function POST(request: Request) {
 
     const ai = getGeminiClient();
 
-    const response = await ai.models.generateContent({
-      model: MODEL_PRO,
+    const response = await generateContentWithFallback({
+      ai,
+      models: PRO_MODEL_CANDIDATES,
       contents: buildEvaluatorUserPayload(payload),
       config: {
         systemInstruction: buildEvaluatorSystemPrompt(),

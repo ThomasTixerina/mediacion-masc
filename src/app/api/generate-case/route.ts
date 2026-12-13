@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import {
+  FLASH_MODEL_CANDIDATES,
+  generateContentWithFallback,
   getGeminiClient,
   MissingApiKeyError,
-  MODEL_FLASH,
   parseModelJson,
 } from "@/lib/gemini";
 import { buildCaseGeneratorSystemPrompt } from "@/lib/prompts";
@@ -31,8 +32,9 @@ ${rawCaseText}
 
 Genera el caso estructurado completo en JSON respetando estrictamente la materia "${materia}" y las reglas del sistema.`;
 
-    const response = await ai.models.generateContent({
-      model: MODEL_FLASH,
+    const response = await generateContentWithFallback({
+      ai,
+      models: FLASH_MODEL_CANDIDATES,
       contents: userPrompt,
       config: {
         systemInstruction: buildCaseGeneratorSystemPrompt(difficulty),

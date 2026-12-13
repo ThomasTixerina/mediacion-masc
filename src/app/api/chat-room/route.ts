@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import {
+  FLASH_MODEL_CANDIDATES,
+  generateContentWithFallback,
   getGeminiClient,
   MissingApiKeyError,
-  MODEL_FLASH,
   parseModelJson,
 } from "@/lib/gemini";
 import {
@@ -65,8 +66,9 @@ ${payload.mediatorInput}
 
 Responde exclusivamente en formato JSON estricto como el avatar correspondiente.`;
 
-    const response = await ai.models.generateContent({
-      model: MODEL_FLASH,
+    const response = await generateContentWithFallback({
+      ai,
+      models: FLASH_MODEL_CANDIDATES,
       contents: userPrompt,
       config: {
         systemInstruction,
