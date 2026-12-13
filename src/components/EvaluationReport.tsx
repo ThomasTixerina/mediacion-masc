@@ -1,11 +1,15 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  ArrowLeft,
   Award,
+  BarChart3,
   CheckCircle2,
+  Eye,
+  EyeOff,
   FileText,
+  Home,
+  Lock,
   Printer,
   RotateCcw,
   SlidersHorizontal,
@@ -19,9 +23,12 @@ import {
   SCORE_LABELS,
 } from "@/lib/rubric";
 import type {
+  ChatMessage,
+  ConvenioState,
   Difficulty,
   EvaluationReportData,
   MediationCase,
+  RotafolioState,
   RubricNumericScore,
 } from "@/types/mediation";
 
@@ -30,8 +37,12 @@ interface EvaluationReportProps {
   difficulty: Difficulty;
   elapsedSeconds: number;
   evaluation: EvaluationReportData;
+  messages?: ChatMessage[];
+  rotafolio?: RotafolioState;
+  convenio?: ConvenioState;
   onUpdateSelfAssessment: (newScore: RubricNumericScore) => void;
-  onReturnToRoom?: () => void;
+  onOpenHistory: () => void;
+  onRepeatCaseFromScratch: () => void;
   onNewSimulation: () => void;
 }
 
@@ -48,10 +59,16 @@ export default function EvaluationReport({
   difficulty,
   elapsedSeconds,
   evaluation,
+  messages = [],
+  rotafolio,
+  convenio,
   onUpdateSelfAssessment,
-  onReturnToRoom,
+  onOpenHistory,
+  onRepeatCaseFromScratch,
   onNewSimulation,
 }: EvaluationReportProps) {
+  const [showArchive, setShowArchive] = useState(false);
+
   const calculation = useMemo(
     () => calculateRubricScore(evaluation.criterios),
     [evaluation.criterios]
@@ -86,36 +103,146 @@ export default function EvaluationReport({
       <div className="mx-auto max-w-5xl space-y-6">
         {/* Top Action Bar (Hidden on Print) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            {onReturnToRoom && (
-              <button
-                type="button"
-                onClick={onReturnToRoom}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Volver a la Sala
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+            >
+              <BarChart3 className="h-4 w-4 text-emerald-700" />
+              Historial y Avances
+            </button>
+            <button
+              type="button"
+              onClick={onRepeatCaseFromScratch}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-2xs hover:bg-emerald-100"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Practicar este caso desde cero
+            </button>
             <button
               type="button"
               onClick={onNewSimulation}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
             >
-              <RotateCcw className="h-4 w-4" />
+              <Home className="h-4 w-4" />
               Ir al Lobby
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-slate-800"
-          >
-            <Printer className="h-4 w-4" />
-            Exportar / Imprimir PDF
-          </button>
+          <div className="flex items-center gap-2">
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowArchive((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+              >
+                {showArchive ? (
+                  <>
+                    <EyeOff className="h-4 w-4" />
+                    Ocultar transcripción
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-4 w-4" />
+                    Ver transcripción guardada
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-slate-800"
+            >
+              <Printer className="h-4 w-4" />
+              Exportar / Imprimir PDF
+            </button>
+          </div>
         </div>
+
+        {/* Archived Notice Banner */}
+        <div className="no-print flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 shadow-2xs">
+          <span>
+            <strong className="text-slate-900">Sesión archivada en tu Historial.</strong>{" "}
+            La sala fue reiniciada automáticamente para que puedas volver a practicar este caso desde cero cuando quieras.
+          </span>
+        </div>
+
+        {/* Optional Read-Only Archived Transcript & Docs Panel */}
+        {showArchive && (
+          <div className="no-print space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            <h2 className="text-sm font-bold text-slate-900">
+              Evidencia Archivada de la Sesión ({messages.length} registros)
+            </h2>
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {messages.map((msg) => {
+                if (msg.sender === "system") {
+                  return (
+                    <div key={msg.id} className="text-center">
+                      <span className="inline-block rounded-full bg-indigo-50 px-3 py-0.5 text-[11px] text-indigo-800">
+                        {msg.content}
+                      </span>
+                    </div>
+                  );
+                }
+                const isMed = msg.sender === "mediator";
+                const sender = isMed
+                  ? "Persona Facilitadora"
+                  : msg.sender === "avatarA"
+                    ? mediationCase.avatarA.nombre
+                    : mediationCase.avatarB.nombre;
+                return (
+                  <div
+                    key={msg.id}
+                    className={`rounded-lg border p-2.5 text-xs ${
+                      isMed
+                        ? "border-slate-800 bg-slate-900 text-white"
+                        : "border-slate-200 bg-slate-50 text-slate-900"
+                    }`}
+                  >
+                    <div className="mb-0.5 flex items-center justify-between text-[10px] font-bold uppercase opacity-75">
+                      <span className="inline-flex items-center gap-1">
+                        {msg.isCaucus && <Lock className="h-3 w-3" />}
+                        {sender} {msg.isCaucus ? "· Caucus" : ""}
+                      </span>
+                      {msg.detectedTechnique && (
+                        <span>{msg.detectedTechnique}</span>
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {rotafolio &&
+              (rotafolio.agendaItems.length > 0 ||
+                rotafolio.optionMatrix.length > 0) && (
+                <div className="border-t border-slate-200 pt-3 text-xs">
+                  <p className="font-bold text-slate-900">
+                    Rotafolio guardado:
+                  </p>
+                  <p className="mt-1 text-slate-600">
+                    Temas ({rotafolio.agendaItems.length}):{" "}
+                    {rotafolio.agendaItems.map((t) => t.tema).join(" · ") ||
+                      "Ninguno"}
+                  </p>
+                </div>
+              )}
+
+            {convenio && convenio.declaraciones.trim() && (
+              <div className="border-t border-slate-200 pt-3 text-xs">
+                <p className="font-bold text-slate-900">
+                  Borrador de Convenio guardado:
+                </p>
+                <p className="mt-1 text-slate-600">
+                  {convenio.declaraciones}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Official Report Header Card */}
         <div className="print-shadow-none overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -218,7 +345,7 @@ export default function EvaluationReport({
                   Autoevaluación Editable — Criterio 5: Lenguaje corporal / no verbal
                 </h2>
                 <p className="mt-0.5 text-xs text-emerald-900/80">
-                  Dado que esta práctica no utiliza cámara, ajusta tu autoevaluación de postura, contacto visual y gestualidad. La calificación final se recalcula al instante.
+                  Ajusta tu autoevaluación de postura, contacto visual y gestualidad. La calificación final y tu historial se recalculan al instante.
                 </p>
               </div>
             </div>
@@ -278,7 +405,7 @@ export default function EvaluationReport({
         <div className="print-break-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="mb-1.5 flex items-center gap-2 text-sm font-bold text-slate-900">
             <FileText className="h-4 w-4 text-slate-700" />
-            Dictamen Cualitativo del Evaluador (Gemini 2.5 Pro)
+            Dictamen Cualitativo del Evaluador
           </div>
           <p className="text-xs leading-relaxed text-slate-700">
             {evaluation.comentarioGeneral}

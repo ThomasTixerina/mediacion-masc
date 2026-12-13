@@ -3,7 +3,9 @@
 import React, { useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   Award,
+  BarChart3,
   BookOpen,
   Clock,
   Flame,
@@ -40,6 +42,8 @@ interface LobbyProps {
     tutorMode: boolean;
   }) => void;
   onResumeActiveSession: () => void;
+  onDiscardActiveSession: () => void;
+  onOpenHistory: () => void;
   onOpenPastEvaluation: (session: MediationSessionRecord) => void;
   onCustomCaseCreated: (created: MediationCase) => void;
   onDeleteCustomCase: (caseId: string) => void;
@@ -64,6 +68,8 @@ export default function Lobby({
   hasApiKey,
   onStartSimulation,
   onResumeActiveSession,
+  onDiscardActiveSession,
+  onOpenHistory,
   onOpenPastEvaluation,
   onCustomCaseCreated,
   onDeleteCustomCase,
@@ -78,6 +84,7 @@ export default function Lobby({
   const [genError, setGenError] = useState<string | null>(null);
 
   const allCases = [...customCases, ...preloadedCases];
+  const evaluatedCount = pastSessions.filter((s) => Boolean(s.evaluation)).length;
 
   const handleGenerateCustomCase = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,19 +157,30 @@ export default function Lobby({
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 text-center sm:w-auto">
-              <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
-                <div className="text-lg font-extrabold text-emerald-400">20</div>
-                <div className="text-[11px] text-slate-300">Criterios Oficiales</div>
+            <div className="flex flex-col items-stretch gap-3 sm:items-end">
+              <div className="grid grid-cols-3 gap-2.5 text-center sm:w-auto">
+                <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
+                  <div className="text-lg font-extrabold text-emerald-400">20</div>
+                  <div className="text-[11px] text-slate-300">Criterios Oficiales</div>
+                </div>
+                <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
+                  <div className="text-lg font-extrabold text-emerald-400">6</div>
+                  <div className="text-[11px] text-slate-300">Etapas LGMASC</div>
+                </div>
+                <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
+                  <div className="text-lg font-extrabold text-emerald-400">≥80</div>
+                  <div className="text-[11px] text-slate-300">Aprobación</div>
+                </div>
               </div>
-              <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
-                <div className="text-lg font-extrabold text-emerald-400">6</div>
-                <div className="text-[11px] text-slate-300">Etapas LGMASC</div>
-              </div>
-              <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
-                <div className="text-lg font-extrabold text-emerald-400">≥80</div>
-                <div className="text-[11px] text-slate-300">Aprobación</div>
-              </div>
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-600/20 px-4 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-600/35"
+              >
+                <BarChart3 className="h-4 w-4" />
+                Historial y Avances ({evaluatedCount})
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         </div>
@@ -194,14 +212,14 @@ export default function Lobby({
           </div>
         )}
 
-        {/* Active Session Resume Banner */}
-        {activeSession && (
+        {/* Active Session Resume Banner (only for unfinished sessions) */}
+        {activeSession && !activeSession.evaluation && (
           <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3">
               <Play className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
               <div>
                 <p className="text-xs font-bold tracking-wide text-emerald-900 uppercase">
-                  Sesión en curso guardada
+                  Sesión en curso (sin finalizar)
                 </p>
                 <p className="text-sm font-bold text-slate-900">
                   {activeSession.mediationCase.titulo}
@@ -215,14 +233,23 @@ export default function Lobby({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onResumeActiveSession}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
-            >
-              <Play className="h-3.5 w-3.5" />
-              Reanudar Sala
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={onDiscardActiveSession}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Descartar
+              </button>
+              <button
+                type="button"
+                onClick={onResumeActiveSession}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
+              >
+                <Play className="h-3.5 w-3.5" />
+                Reanudar Sala
+              </button>
+            </div>
           </div>
         )}
 
@@ -524,16 +551,26 @@ export default function Lobby({
 
           {/* Past Sessions / Reports History */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-5">
-            <div className="flex items-center gap-2">
-              <History className="h-5 w-5 text-slate-700" />
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Historial de Evaluaciones Locales
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Guardado automáticamente en tu navegador (localStorage)
-                </p>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <History className="h-5 w-5 text-slate-700" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Historial Reciente de Avances
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Cada evaluación archivada reinicia el caso desde cero
+                  </p>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Ver todo
+                <ArrowRight className="h-3 w-3" />
+              </button>
             </div>
 
             <div className="mt-4 space-y-2.5">

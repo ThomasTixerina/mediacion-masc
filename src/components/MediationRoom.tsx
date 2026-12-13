@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Clock,
   GraduationCap,
+  Headphones,
   Loader2,
   Lock,
   MessageSquare,
@@ -15,9 +16,10 @@ import {
   MicOff,
   Pause,
   Play,
+  Radio,
+  RotateCcw,
   Scale,
   Send,
-  Sparkles,
   Unlock,
   Users,
   Volume2,
@@ -25,11 +27,15 @@ import {
   Wrench,
 } from "lucide-react";
 import AvatarCard from "@/components/AvatarCard";
+import DamThermometer, {
+  getDamProgressPercent,
+} from "@/components/DamThermometer";
 import WorkspacePanel from "@/components/WorkspacePanel";
 import {
   createSpeechRecognition,
   isSTTSupported,
   speakAvatarMessage,
+  speakAvatarQueue,
   stopSpeaking,
   type SpeechRecognitionLike,
 } from "@/lib/speech";
@@ -40,6 +46,7 @@ import {
   type ChatMessage,
   type ChatRoomResponse,
   type ConvenioState,
+  type DamChecklist,
   type Difficulty,
   type MediationCase,
   type Recipient,
@@ -53,6 +60,8 @@ interface MediationRoomProps {
   elapsedSeconds: number;
   currentStage: number;
   tutorMode: boolean;
+  solicitante?: "avatarA" | "avatarB";
+  damChecklist: DamChecklist;
   avatarAState: AvatarState;
   avatarBState: AvatarState;
   messages: ChatMessage[];
@@ -65,17 +74,21 @@ interface MediationRoomProps {
   onToggleTutorMode: () => void;
   onNewTurn: (params: {
     mediatorMessage: ChatMessage;
-    avatarMessage: ChatMessage;
+    avatarMessages: ChatMessage[];
     avatarAState: AvatarState;
     avatarBState: AvatarState;
     suggestedStage: number;
+    damChecklist?: DamChecklist;
   }) => void;
   onAppendSystemMessage: (content: string, caucusTarget: CaucusTarget) => void;
   onUpdateRotafolio: (next: RotafolioState) => void;
   onUpdateConvenio: (next: ConvenioState) => void;
   onFinishAndEvaluate: () => void;
+  onResetCurrentSession: () => void;
   onExitToLobby: () => void;
 }
+
+const SILENCE_TRIGGER_MS = 3000;
 
 export default function MediationRoom({
   mediationCase,
@@ -84,6 +97,8 @@ export default function MediationRoom({
   elapsedSeconds,
   currentStage,
   tutorMode,
+  solicitante,
+  damChecklist,
   avatarAState,
   avatarBState,
   messages,
@@ -99,38 +114,133 @@ export default function MediationRoom({
   onUpdateRotafolio,
   onUpdateConvenio,
   onFinishAndEvaluate,
+  onResetCurrentSession,
   onExitToLobby,
 }: MediationRoomProps) {
   const [input, setInput] = useState("");
+  const [interimTranscript, setInterimTranscript] = useState("");
   const [recipient, setRecipient] = useState<Recipient>("both");
   const [caucusTarget, setCaucusTarget] = useState<CaucusTarget>(null);
   const [isSending, setIsSending] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [roomError, setRoomError] = useState<string | null>(null);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [listeningStatusNote, setListeningStatusNote] = useState<string | null>(
+    null
+  );
 
-  // Audio TTS & STT states
+  // Audio TTS & Mesa Viva (Hands-Free 3s VAD) states
   const [isMuted, setIsMuted] = useState(false);
   const [speakingRole, setSpeakingRole] = useState<"avatarA" | "avatarB" | null>(
     null
   );
+  const [mesaVivaActive, setMesaVivaActive] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [sttSupported, setSttSupported] = useState(false);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [hasSpokenInTurn, setHasSpokenInTurn] = useState(false);
+  const [silenceProgressMs, setSilenceProgressMs] = useState(0);
 
-  // Timer pause state
+  // Hardware & VAD refs
+  const mesaVivaRef = useRef(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const levelRafRef = useRef<number | null>(null);
+  const recTimerRef = useRef<number | null>(null);
+  const sendAfterStopRef = useRef<boolean>(false);
+  const resumeTimerRef = useRef<number | null>(null);
+
+  // VAD internal tracking refs
+  const speechDetectedRef = useRef(false);
+  const speechFramesRef = useRef(0);
+  const lastVoiceTimestampRef = useRef<number>(0);
+  const ambientSamplesRef = useRef<number[]>([]);
+  const ambientFloorRef = useRef<number>(8);
+  const vadTriggeredRef = useRef(false);
+
+  // Optional parallel Web Speech API live preview
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const livePreviewRef = useRef("");
+
+  // Timer pause state & inline reset confirm
   const [timerPaused, setTimerPaused] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   // Mobile responsive tab ("sala" vs "panel")
   const [mobileView, setMobileView] = useState<"sala" | "panel">("sala");
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
+  const clearResumeTimer = useCallback(() => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  }, []);
+
+  const cleanupAudioHardware = useCallback(() => {
+    if (levelRafRef.current !== null) {
+      window.cancelAnimationFrame(levelRafRef.current);
+      levelRafRef.current = null;
+    }
+    if (recTimerRef.current !== null) {
+      window.clearInterval(recTimerRef.current);
+      recTimerRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      recognitionRef.current = null;
+    }
+    setAudioLevel(0);
+    setRecordingSeconds(0);
+    setIsListening(false);
+    setHasSpokenInTurn(false);
+    setSilenceProgressMs(0);
+    speechDetectedRef.current = false;
+    speechFramesRef.current = 0;
+    vadTriggeredRef.current = false;
+  }, []);
+
+  const deactivateMesaViva = useCallback(() => {
+    mesaVivaRef.current = false;
+    setMesaVivaActive(false);
+    clearResumeTimer();
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== "inactive"
+    ) {
+      try {
+        mediaRecorderRef.current.onstop = null;
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    cleanupAudioHardware();
+  }, [cleanupAudioHardware, clearResumeTimer]);
+
   useEffect(() => {
-    setSttSupported(isSTTSupported());
     return () => {
       stopSpeaking();
-      recognitionRef.current?.stop();
+      deactivateMesaViva();
     };
-  }, []);
+  }, [deactivateMesaViva]);
 
   // Countdown timer tick
   useEffect(() => {
@@ -147,7 +257,7 @@ export default function MediationRoom({
   // Auto-scroll chat
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, isSending]);
+  }, [messages.length, isSending, isTranscribing]);
 
   const remainingSeconds = Math.max(0, durationMinutes * 60 - elapsedSeconds);
   const formattedRemaining = `${Math.floor(remainingSeconds / 60)
@@ -155,7 +265,7 @@ export default function MediationRoom({
     .padStart(2, "0")}:${(remainingSeconds % 60).toString().padStart(2, "0")}`;
   const isTimeLow = remainingSeconds <= 300;
 
-  // Equity monitor calculation (% of words/turns between Avatar A and Avatar B)
+  // Equity monitor calculation
   const equityStats = useMemo(() => {
     const aMsgs = messages.filter((m) => m.sender === "avatarA");
     const bMsgs = messages.filter((m) => m.sender === "avatarB");
@@ -196,8 +306,25 @@ export default function MediationRoom({
     return null;
   }, [messages]);
 
+  const startMicrophoneRef = useRef<() => Promise<void>>(async () => {});
+
+  const scheduleMesaVivaResume = useCallback(
+    (delayMs = 450) => {
+      clearResumeTimer();
+      if (!mesaVivaRef.current) return;
+      resumeTimerRef.current = window.setTimeout(() => {
+        resumeTimerRef.current = null;
+        if (mesaVivaRef.current) {
+          void startMicrophoneRef.current();
+        }
+      }, delayMs);
+    },
+    [clearResumeTimer]
+  );
+
   const handleToggleCaucus = (target: "avatarA" | "avatarB") => {
     stopSpeaking();
+    deactivateMesaViva();
     setSpeakingRole(null);
     if (caucusTarget === target) {
       setCaucusTarget(null);
@@ -224,37 +351,6 @@ export default function MediationRoom({
     }
   };
 
-  const handleToggleMic = () => {
-    if (!sttSupported) return;
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
-      return;
-    }
-
-    const recognition = createSpeechRecognition();
-    if (!recognition) return;
-
-    const baseText = input.trim() ? `${input.trim()} ` : "";
-    recognition.onresult = (event) => {
-      let transcript = "";
-      for (let i = 0; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript;
-      }
-      setInput(baseText + transcript);
-    };
-    recognition.onerror = () => {
-      setIsListening(false);
-    };
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognitionRef.current = recognition;
-    setIsListening(true);
-    recognition.start();
-  };
-
   const handlePlayMessageAudio = (role: "avatarA" | "avatarB", text: string) => {
     const gender =
       role === "avatarA"
@@ -269,108 +365,512 @@ export default function MediationRoom({
     });
   };
 
-  const handleSend = async (customText?: string) => {
-    const text = (customText ?? input).trim();
-    if (!text || isSending || isEvaluating) return;
+  const handleSend = useCallback(
+    async (customText?: string) => {
+      const text = (customText ?? input).trim();
+      if (!text || isSending || isEvaluating) return;
 
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
-    }
-    stopSpeaking();
-    setSpeakingRole(null);
-    setRoomError(null);
-    setIsSending(true);
-    if (!customText) setInput("");
-
-    const effectiveRecipient: Recipient = caucusTarget ?? recipient;
-
-    const mediatorMessage: ChatMessage = {
-      id: `msg-med-${Date.now()}`,
-      sender: "mediator",
-      content: text,
-      timestamp: new Date().toISOString(),
-      recipient: effectiveRecipient,
-      isCaucus: caucusTarget !== null,
-      caucusTarget,
-    };
-
-    try {
-      const res = await fetch("/api/chat-room", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mediationCase: {
-            titulo: mediationCase.titulo,
-            materia: mediationCase.materia,
-            involucraNNA: mediationCase.involucraNNA,
-            resumenPublico: mediationCase.resumenPublico,
-            avatarA: mediationCase.avatarA,
-            avatarB: mediationCase.avatarB,
-          },
-          messages,
-          mediatorInput: text,
-          recipient: effectiveRecipient,
-          caucusTarget,
-          difficulty,
-          tutorMode,
-          currentStage,
-          avatarAState,
-          avatarBState,
-          lastSpeaker: lastAvatarSpeaker,
-          rotafolio,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setRoomError(
-          data.error || "No se pudo obtener respuesta de las partes."
-        );
-        if (!customText) setInput(text);
-        return;
+      stopSpeaking();
+      setSpeakingRole(null);
+      setRoomError(null);
+      setMicError(null);
+      setListeningStatusNote(null);
+      setIsSending(true);
+      if (!customText) {
+        setInput("");
       }
+      setInterimTranscript("");
+      livePreviewRef.current = "";
 
-      const reply = data as ChatRoomResponse;
-      const avatarMessage: ChatMessage = {
-        id: `msg-av-${Date.now() + 1}`,
-        sender: reply.speaker,
-        content: reply.message,
+      const effectiveRecipient: Recipient = caucusTarget ?? recipient;
+
+      const mediatorMessage: ChatMessage = {
+        id: `msg-med-${Date.now()}`,
+        sender: "mediator",
+        content: text,
         timestamp: new Date().toISOString(),
-        recipient: "both",
+        recipient: effectiveRecipient,
         isCaucus: caucusTarget !== null,
         caucusTarget,
-        detectedTechnique: reply.detectedTechnique,
-        tutorHint: reply.tutorHint,
       };
 
-      onNewTurn({
-        mediatorMessage,
-        avatarMessage,
-        avatarAState: reply.avatarAState,
-        avatarBState: reply.avatarBState,
-        suggestedStage: reply.suggestedStage,
-      });
+      try {
+        const res = await fetch("/api/chat-room", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mediationCase: {
+              titulo: mediationCase.titulo,
+              materia: mediationCase.materia,
+              involucraNNA: mediationCase.involucraNNA,
+              resumenPublico: mediationCase.resumenPublico,
+              avatarA: mediationCase.avatarA,
+              avatarB: mediationCase.avatarB,
+            },
+            messages,
+            mediatorInput: text,
+            recipient: effectiveRecipient,
+            caucusTarget,
+            difficulty,
+            tutorMode,
+            currentStage,
+            avatarAState,
+            avatarBState,
+            solicitante,
+            damChecklist,
+            lastSpeaker: lastAvatarSpeaker,
+            rotafolio,
+          }),
+        });
 
-      if (!isMuted) {
-        handlePlayMessageAudio(reply.speaker, reply.message);
+        const data = await res.json();
+        if (!res.ok) {
+          setRoomError(
+            data.error || "No se pudo obtener respuesta de las partes."
+          );
+          setInput(text);
+          scheduleMesaVivaResume(1200);
+          return;
+        }
+
+        const reply = data as ChatRoomResponse;
+
+        // Director decided mediator is mid-thought: record mediator text & update thermometer without interrupting
+        if (reply.directorAction === "LISTEN_AND_WAIT") {
+          onNewTurn({
+            mediatorMessage,
+            avatarMessages: [],
+            avatarAState: reply.avatarAState,
+            avatarBState: reply.avatarBState,
+            suggestedStage: reply.suggestedStage,
+            damChecklist: reply.damChecklist,
+          });
+          setListeningStatusNote(
+            "Las partes asienten y siguen escuchándote con atención..."
+          );
+          scheduleMesaVivaResume(350);
+          return;
+        }
+
+        const replyList =
+          reply.replies && reply.replies.length > 0
+            ? reply.replies
+            : [{ speaker: reply.speaker, message: reply.message }];
+
+        const baseTs = Date.now();
+        const avatarMessages: ChatMessage[] = replyList.map((item, idx) => ({
+          id: `msg-av-${baseTs + idx + 1}`,
+          sender: item.speaker,
+          content: item.message,
+          timestamp: new Date(baseTs + idx + 1).toISOString(),
+          recipient: "both",
+          isCaucus: caucusTarget !== null,
+          caucusTarget,
+          detectedTechnique:
+            idx === replyList.length - 1 ? reply.detectedTechnique : null,
+          tutorHint: idx === replyList.length - 1 ? reply.tutorHint : null,
+        }));
+
+        onNewTurn({
+          mediatorMessage,
+          avatarMessages,
+          avatarAState: reply.avatarAState,
+          avatarBState: reply.avatarBState,
+          suggestedStage: reply.suggestedStage,
+          damChecklist: reply.damChecklist,
+        });
+
+        if (!isMuted) {
+          speakAvatarQueue(
+            replyList.map((item) => ({
+              text: item.message,
+              role: item.speaker,
+              gender:
+                item.speaker === "avatarA"
+                  ? mediationCase.avatarA.genero
+                  : mediationCase.avatarB.genero,
+            })),
+            {
+              onRoleStart: (role) => setSpeakingRole(role),
+              onComplete: () => {
+                setSpeakingRole(null);
+                // Automatically re-open mic in Mesa Viva once avatars finish speaking (Echo Guard)
+                scheduleMesaVivaResume(450);
+              },
+            }
+          );
+        } else {
+          scheduleMesaVivaResume(500);
+        }
+      } catch {
+        setRoomError(
+          "Error de red al comunicarse con la Sala de Mediación. Intenta de nuevo."
+        );
+        setInput(text);
+        scheduleMesaVivaResume(1200);
+      } finally {
+        setIsSending(false);
       }
-    } catch {
-      setRoomError(
-        "Error de red al comunicarse con la Sala de Mediación. Intenta de nuevo."
+    },
+    [
+      avatarAState,
+      avatarBState,
+      caucusTarget,
+      currentStage,
+      damChecklist,
+      difficulty,
+      input,
+      isEvaluating,
+      isMuted,
+      isSending,
+      lastAvatarSpeaker,
+      mediationCase,
+      messages,
+      onNewTurn,
+      recipient,
+      rotafolio,
+      scheduleMesaVivaResume,
+      solicitante,
+      tutorMode,
+    ]
+  );
+
+  const handleSendRef = useRef(handleSend);
+  useEffect(() => {
+    handleSendRef.current = handleSend;
+  }, [handleSend]);
+
+  const stopRecording = useCallback(
+    (andSend: boolean) => {
+      sendAfterStopRef.current = andSend;
+      if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state !== "inactive"
+      ) {
+        mediaRecorderRef.current.stop();
+      } else {
+        cleanupAudioHardware();
+      }
+    },
+    [cleanupAudioHardware]
+  );
+
+  const startMicrophone = useCallback(async () => {
+    stopSpeaking();
+    clearResumeTimer();
+    setSpeakingRole(null);
+    setMicError(null);
+    setRoomError(null);
+    setInterimTranscript("");
+    livePreviewRef.current = "";
+    speechDetectedRef.current = false;
+    speechFramesRef.current = 0;
+    vadTriggeredRef.current = false;
+    ambientSamplesRef.current = [];
+    ambientFloorRef.current = 8;
+    setHasSpokenInTurn(false);
+    setSilenceProgressMs(0);
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      mesaVivaRef.current = false;
+      setMesaVivaActive(false);
+      setMicError(
+        "Este visor no expone acceso al micrófono. Abre http://localhost:3000 directamente en Google Chrome o Microsoft Edge para activar Mesa Viva."
       );
-      if (!customText) setInput(text);
-    } finally {
-      setIsSending(false);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      // Setup live volume meter + adaptive 3.0s Silence VAD for Mesa Viva
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          audioContextRef.current = ctx;
+
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          const startedAt = performance.now();
+
+          const updateLevelAndVad = () => {
+            analyser.getByteFrequencyData(dataArr);
+            let sum = 0;
+            for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
+            const avg = sum / dataArr.length;
+            const scaled = Math.min(100, Math.round(avg * 2.4));
+            setAudioLevel(scaled);
+
+            const now = performance.now();
+            // Calibrate ambient noise floor during first 450ms
+            if (now - startedAt < 450) {
+              ambientSamplesRef.current.push(scaled);
+              const total = ambientSamplesRef.current.reduce(
+                (a, b) => a + b,
+                0
+              );
+              ambientFloorRef.current = Math.min(
+                28,
+                total / Math.max(1, ambientSamplesRef.current.length)
+              );
+            } else {
+              const speechThreshold = Math.max(
+                14,
+                Math.round(ambientFloorRef.current + 9)
+              );
+
+              if (scaled >= speechThreshold) {
+                speechFramesRef.current += 1;
+                lastVoiceTimestampRef.current = now;
+                if (!speechDetectedRef.current && speechFramesRef.current >= 6) {
+                  speechDetectedRef.current = true;
+                  setHasSpokenInTurn(true);
+                  setListeningStatusNote(null);
+                }
+                if (speechDetectedRef.current) {
+                  setSilenceProgressMs(0);
+                }
+              } else if (
+                speechDetectedRef.current &&
+                mesaVivaRef.current &&
+                !vadTriggeredRef.current
+              ) {
+                const silentFor = now - lastVoiceTimestampRef.current;
+                setSilenceProgressMs(Math.min(SILENCE_TRIGGER_MS, silentFor));
+
+                if (silentFor >= SILENCE_TRIGGER_MS) {
+                  vadTriggeredRef.current = true;
+                  sendAfterStopRef.current = true;
+                  if (
+                    mediaRecorderRef.current &&
+                    mediaRecorderRef.current.state !== "inactive"
+                  ) {
+                    mediaRecorderRef.current.stop();
+                  }
+                  return;
+                }
+              }
+            }
+
+            levelRafRef.current = window.requestAnimationFrame(updateLevelAndVad);
+          };
+
+          levelRafRef.current = window.requestAnimationFrame(updateLevelAndVad);
+        }
+      } catch {
+        // Non-fatal: manual stop/send still works
+      }
+
+      const preferredMime =
+        typeof MediaRecorder !== "undefined" &&
+        MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : typeof MediaRecorder !== "undefined" &&
+              MediaRecorder.isTypeSupported("audio/webm")
+            ? "audio/webm"
+            : "";
+
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const shouldSend = sendAfterStopRef.current;
+        sendAfterStopRef.current = false;
+        const fallbackPreview = livePreviewRef.current.trim();
+        const chunks = audioChunksRef.current;
+        const blobType = recorder.mimeType || "audio/webm";
+        cleanupAudioHardware();
+
+        if (chunks.length === 0) {
+          if (fallbackPreview && shouldSend) {
+            void handleSendRef.current(fallbackPreview);
+          } else {
+            scheduleMesaVivaResume(400);
+          }
+          return;
+        }
+
+        const audioBlob = new Blob(chunks, { type: blobType });
+        setIsTranscribing(true);
+        setMicError(null);
+
+        try {
+          const form = new FormData();
+          form.append("audio", audioBlob, "voz-mediador.webm");
+
+          const res = await fetch("/api/transcribe", {
+            method: "POST",
+            body: form,
+          });
+          const data = await res.json();
+
+          if (!res.ok) {
+            throw new Error(
+              data.error || "No se pudo transcribir el audio capturado."
+            );
+          }
+
+          const finalText = String(
+            data.transcript || fallbackPreview || ""
+          ).trim();
+          if (!finalText) {
+            if (mesaVivaRef.current) {
+              // No clear speech detected in hands-free mode: resume listening silently
+              scheduleMesaVivaResume(350);
+            } else {
+              setMicError(
+                "No se detectó voz clara en la grabación. Verifica que tu micrófono no esté silenciado en Windows e intenta hablar más cerca."
+              );
+            }
+            return;
+          }
+
+          const merged = input.trim()
+            ? `${input.trim()} ${finalText}`
+            : finalText;
+
+          if (shouldSend) {
+            setInput("");
+            void handleSendRef.current(merged);
+          } else {
+            setInput(merged);
+          }
+        } catch (err) {
+          if (fallbackPreview && shouldSend) {
+            setInput("");
+            void handleSendRef.current(fallbackPreview);
+          } else {
+            setMicError(
+              err instanceof Error
+                ? err.message
+                : "Error al transcribir tu voz. Intenta de nuevo."
+            );
+            scheduleMesaVivaResume(1200);
+          }
+        } finally {
+          setIsTranscribing(false);
+          setInterimTranscript("");
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start(250);
+      setIsListening(true);
+      setRecordingSeconds(0);
+      recTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+
+      // Optional best-effort Web Speech live preview
+      if (isSTTSupported()) {
+        try {
+          const rec = createSpeechRecognition();
+          if (rec) {
+            rec.onresult = (event) => {
+              let full = "";
+              for (let i = 0; i < event.results.length; i++) {
+                full += event.results[i][0].transcript;
+              }
+              livePreviewRef.current = full.trim();
+              setInterimTranscript(full.trim());
+            };
+            rec.onerror = () => {
+              // Silently ignored; MediaRecorder + Gemini /api/transcribe is primary
+            };
+            recognitionRef.current = rec;
+            rec.start();
+          }
+        } catch {
+          // Silently ignored
+        }
+      }
+    } catch (err) {
+      mesaVivaRef.current = false;
+      setMesaVivaActive(false);
+      cleanupAudioHardware();
+      const errName =
+        err && typeof err === "object" && "name" in err
+          ? String((err as { name: string }).name)
+          : "";
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        setMicError(
+          "Permiso de micrófono denegado. Abre http://localhost:3000 directamente en Google Chrome o Microsoft Edge y haz clic en «Permitir» cuando pida el micrófono."
+        );
+      } else if (errName === "NotFoundError") {
+        setMicError(
+          "No se detectó ningún micrófono conectado en Windows. Conecta o habilita tu micrófono e intenta de nuevo."
+        );
+      } else {
+        setMicError(
+          "No se pudo activar el micrófono aquí. Abre http://localhost:3000 en Google Chrome o Microsoft Edge y permite el acceso al micrófono."
+        );
+      }
+    }
+  }, [cleanupAudioHardware, clearResumeTimer, input, scheduleMesaVivaResume]);
+
+  useEffect(() => {
+    startMicrophoneRef.current = startMicrophone;
+  }, [startMicrophone]);
+
+  const handleToggleMesaViva = () => {
+    if (mesaVivaActive) {
+      deactivateMesaViva();
+      setListeningStatusNote(null);
+    } else {
+      mesaVivaRef.current = true;
+      setMesaVivaActive(true);
+      void startMicrophone();
+    }
+  };
+
+  const handleToggleManualMic = () => {
+    if (mesaVivaActive) {
+      deactivateMesaViva();
+      return;
+    }
+    if (isListening) {
+      stopRecording(false);
+    } else {
+      void startMicrophone();
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      if (isListening) {
+        stopRecording(true);
+      } else {
+        void handleSend();
+      }
     }
   };
+
+  const formattedRecTime = `${Math.floor(recordingSeconds / 60)
+    .toString()
+    .padStart(2, "0")}:${(recordingSeconds % 60).toString().padStart(2, "0")}`;
+
+  const silenceSecDisplay = (silenceProgressMs / 1000).toFixed(1);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#F8FAFC]">
@@ -382,6 +882,7 @@ export default function MediationRoom({
               type="button"
               onClick={() => {
                 stopSpeaking();
+                deactivateMesaViva();
                 onExitToLobby();
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
@@ -410,8 +911,24 @@ export default function MediationRoom({
             </div>
           </div>
 
-          {/* Right Controls: Timer, Tutor Toggle, Mute, Evaluate */}
+          {/* Right Controls: Mesa Viva, Timer, Tutor Toggle, Mute, Evaluate */}
           <div className="flex flex-wrap items-center gap-2">
+            {/* Mesa Viva Hands-Free Button */}
+            <button
+              type="button"
+              onClick={handleToggleMesaViva}
+              disabled={isEvaluating}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                mesaVivaActive
+                  ? "border-red-400/80 bg-red-600 text-white shadow-xs hover:bg-red-700"
+                  : "border-emerald-400/60 bg-emerald-600/25 text-emerald-200 hover:bg-emerald-600/40"
+              }`}
+              title="Activa escucha continua manos libres: al hacer 3 segundos de silencio, los avatares responden automáticamente y el micrófono se reactiva solo."
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              <span>{mesaVivaActive ? "Mesa Viva: ON" : "Mesa Viva (3s)"}</span>
+            </button>
+
             {/* Timer */}
             <div
               className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold tabular-nums ${
@@ -448,7 +965,7 @@ export default function MediationRoom({
               title="Activar o desactivar pistas pedagógicas en vivo"
             >
               <GraduationCap className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Modo Tutor:</span>{" "}
+              <span className="hidden sm:inline">Tutor:</span>{" "}
               {tutorMode ? "ON" : "OFF"}
             </button>
 
@@ -467,7 +984,9 @@ export default function MediationRoom({
                   ? "border-amber-500/40 bg-amber-500/20 text-amber-200"
                   : "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
               }`}
-              title={isMuted ? "Activar voz de avatares" : "Silenciar voz de avatares"}
+              title={
+                isMuted ? "Activar voz de avatares" : "Silenciar voz de avatares"
+              }
             >
               {isMuted ? (
                 <VolumeX className="h-3.5 w-3.5" />
@@ -479,20 +998,65 @@ export default function MediationRoom({
               </span>
             </button>
 
+            {/* Reset Session Button (with inline confirm) */}
+            {confirmReset ? (
+              <div className="flex items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-950/70 px-2 py-1 text-[11px]">
+                <span className="text-amber-200">¿Desde cero?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopSpeaking();
+                    deactivateMesaViva();
+                    setConfirmReset(false);
+                    setInput("");
+                    setInterimTranscript("");
+                    setCaucusTarget(null);
+                    setRecipient("both");
+                    onResetCurrentSession();
+                  }}
+                  className="rounded bg-amber-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  Sí
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="rounded bg-slate-700 px-2 py-0.5 text-slate-200 hover:bg-slate-600"
+                >
+                  No
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                disabled={isEvaluating || isSending}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-50"
+                title="Reiniciar esta simulación desde cero sin guardar"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Reiniciar</span>
+              </button>
+            )}
+
             {/* Evaluate CTA */}
             <button
               type="button"
               onClick={() => {
                 stopSpeaking();
+                deactivateMesaViva();
                 onFinishAndEvaluate();
               }}
-              disabled={isEvaluating || messages.filter((m) => m.sender === "mediator").length === 0}
+              disabled={
+                isEvaluating ||
+                messages.filter((m) => m.sender === "mediator").length === 0
+              }
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isEvaluating ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Evaluando (20 Criterios)...
+                  Evaluando...
                 </>
               ) : (
                 <>
@@ -504,11 +1068,13 @@ export default function MediationRoom({
           </div>
         </div>
 
-        {/* 6-Stage Progress Bar */}
+        {/* 6-Stage Progress Bar + Integrated Live Thermometer */}
         <div className="mt-2.5 flex items-center gap-1 overflow-x-auto pb-0.5">
           {MEDIATION_STAGES.map((stage) => {
             const isCurrent = stage.id === currentStage;
             const isCompleted = stage.id < currentStage;
+            const damProgress =
+              stage.id === 1 ? getDamProgressPercent(damChecklist) : null;
             return (
               <button
                 key={stage.id}
@@ -522,12 +1088,27 @@ export default function MediationRoom({
                       : "bg-slate-800/50 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
                 }`}
               >
-                {isCompleted && <CheckCircle2 className="h-3 w-3" />}
+                {(isCompleted || (damProgress && damProgress.isComplete)) && (
+                  <CheckCircle2 className="h-3 w-3" />
+                )}
                 <span>{stage.label}</span>
+                {damProgress && (
+                  <span
+                    className={`rounded px-1 py-0.2 text-[10px] font-bold ${
+                      isCurrent
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-700 text-emerald-300"
+                    }`}
+                  >
+                    {damProgress.pct}%
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
+
+        <DamThermometer checklist={damChecklist} currentStage={currentStage} />
       </header>
 
       {/* Mobile Tab Switcher */}
@@ -562,12 +1143,12 @@ export default function MediationRoom({
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-3 sm:p-4 lg:flex-row">
         {/* LEFT: SALA DE MEDIACIÓN (65%) */}
         <section
-          className={`min-h-0 flex-col gap-3 overflow-hidden lg:flex lg:w-[65%] ${
+          className={`min-h-0 flex-col gap-2.5 overflow-hidden lg:flex lg:w-[65%] ${
             mobileView === "sala" ? "flex flex-1" : "hidden"
           }`}
         >
-          {/* Avatars Row + Equity Monitor */}
-          <div className="shrink-0 space-y-2.5">
+          {/* Avatars Row + Equity Monitor + DAM Thermometer */}
+          <div className="shrink-0 space-y-2">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <AvatarCard
                 role="avatarA"
@@ -583,7 +1164,7 @@ export default function MediationRoom({
                 participationPct={equityStats.pctA}
                 onSelectDirect={() => setRecipient("avatarA")}
                 onToggleCaucus={() => handleToggleCaucus("avatarA")}
-                disabled={isSending || isEvaluating}
+                disabled={isSending || isEvaluating || isTranscribing}
               />
               <AvatarCard
                 role="avatarB"
@@ -599,19 +1180,20 @@ export default function MediationRoom({
                 participationPct={equityStats.pctB}
                 onSelectDirect={() => setRecipient("avatarB")}
                 onToggleCaucus={() => handleToggleCaucus("avatarB")}
-                disabled={isSending || isEvaluating}
+                disabled={isSending || isEvaluating || isTranscribing}
               />
             </div>
 
             {/* Equity Monitor Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px] shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-[11px] shadow-2xs">
               <div className="flex items-center gap-1.5 font-semibold text-slate-700">
                 <Scale className="h-3.5 w-3.5 text-emerald-700" />
                 Monitor de Equidad:
               </div>
               <div className="flex min-w-[180px] flex-1 items-center gap-2">
                 <span className="font-bold text-slate-800">
-                  {mediationCase.avatarA.nombre.split(" ")[0]} {equityStats.pctA}%
+                  {mediationCase.avatarA.nombre.split(" ")[0]}{" "}
+                  {equityStats.pctA}%
                 </span>
                 <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
                   <div
@@ -624,7 +1206,8 @@ export default function MediationRoom({
                   />
                 </div>
                 <span className="font-bold text-emerald-800">
-                  {equityStats.pctB}% {mediationCase.avatarB.nombre.split(" ")[0]}
+                  {equityStats.pctB}%{" "}
+                  {mediationCase.avatarB.nombre.split(" ")[0]}
                 </span>
               </div>
               {equityStats.imbalanced && (
@@ -647,7 +1230,8 @@ export default function MediationRoom({
                       ? mediationCase.avatarA.nombre
                       : mediationCase.avatarB.nombre}
                   </strong>
-                  . Lo conversado aquí es confidencial y la otra parte no lo escucha.
+                  . Lo conversado aquí es confidencial y la otra parte no lo
+                  escucha.
                 </span>
               </div>
               <button
@@ -666,33 +1250,54 @@ export default function MediationRoom({
             <div className="flex-1 space-y-3 overflow-y-auto p-4">
               {hasApiKey === false && (
                 <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                  <strong>Aviso:</strong> <code>GEMINI_API_KEY</code> no está configurada en el servidor. Configúrala en <code>.env.local</code> para recibir respuestas en vivo.
+                  <strong>Aviso:</strong> <code>GEMINI_API_KEY</code> no está
+                  configurada en el servidor. Configúrala en{" "}
+                  <code>.env.local</code> para recibir respuestas en vivo.
                 </div>
               )}
 
               {messages.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center py-8 text-center">
+                <div className="flex h-full flex-col items-center justify-center py-4 text-center">
                   <div className="rounded-full bg-emerald-50 p-3 text-emerald-700">
                     <Users className="h-6 w-6" />
                   </div>
-                  <h2 className="mt-3 text-sm font-bold text-slate-900">
-                    Ambas partes están sentadas en la Sala de Mediación
+                  <h2 className="mt-2.5 text-sm font-bold text-slate-900">
+                    Ambas partes están sentadas y listas para escucharte
                   </h2>
-                  <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
-                    Inicia con la recepción cordial y tu Discurso de Apertura en Mediación (DAM): explica tu rol neutral, voluntariedad, confidencialidad, reglas de respeto, posibilidad de caucus y efectos de cosa juzgada (Art. 98 LGMASC).
+                  <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-600">
+                    Activa <strong>Mesa Viva (Manos Libres)</strong> para hablar
+                    tu DAM con total naturalidad: cada vez que hagas{" "}
+                    <strong>3 segundos de silencio</strong> después de preguntar
+                    o cerrar una idea,{" "}
+                    <strong>
+                      {mediationCase.avatarA.nombre.split(" ")[0]} y{" "}
+                      {mediationCase.avatarB.nombre.split(" ")[0]}
+                    </strong>{" "}
+                    responderán automáticamente en voz alta y el Termómetro del
+                    DAM irá marcando tu avance.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setInput(
-                        `Buenas tardes ${mediationCase.avatarA.nombre.split(" ")[0]} y ${mediationCase.avatarB.nombre.split(" ")[0]}, les doy la bienvenida a este espacio de mediación. Mi nombre es facilitador(a) certificado(a) y mi papel es imparcial y neutral: yo no voy a juzgar ni a decidir por ustedes, sino a acompañarles para que dialoguen y construyan sus propios acuerdos...`
-                      )
-                    }
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Insertar borrador de Bienvenida y DAM
-                  </button>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                    {!mesaVivaActive ? (
+                      <button
+                        type="button"
+                        onClick={handleToggleMesaViva}
+                        disabled={isSending || isEvaluating || isTranscribing}
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <Headphones className="h-4 w-4" />
+                        Activar Mesa Viva (Manos Libres · 3s silencio)
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleToggleMesaViva}
+                        className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-red-700"
+                      >
+                        <MicOff className="h-4 w-4" />
+                        Pausar Mesa Viva
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 messages.map((msg) => {
@@ -739,7 +1344,7 @@ export default function MediationRoom({
                       >
                         <div className="mb-1 flex items-center justify-between gap-3">
                           <span
-                            className={`text-[10px] font-bold uppercase tracking-wide ${
+                            className={`text-[10px] font-bold tracking-wide uppercase ${
                               isMediator ? "text-slate-300" : "text-slate-500"
                             }`}
                           >
@@ -785,6 +1390,21 @@ export default function MediationRoom({
                 })
               )}
 
+              {listeningStatusNote && !isSending && !isTranscribing && (
+                <div className="flex items-center justify-center py-1">
+                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                    {listeningStatusNote}
+                  </span>
+                </div>
+              )}
+
+              {isTranscribing && (
+                <div className="flex items-center gap-2 text-xs text-indigo-700">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Transcribiendo tu voz con precisión (es-MX)...</span>
+                </div>
+              )}
+
               {isSending && (
                 <div className="flex items-center gap-2 text-xs text-slate-500">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
@@ -794,8 +1414,8 @@ export default function MediationRoom({
                           caucusTarget === "avatarA"
                             ? mediationCase.avatarA.nombre
                             : mediationCase.avatarB.nombre
-                        } está respondiendo en privado...`
-                      : "Las partes están escuchando y preparando su respuesta..."}
+                        } te escuchó y está respondiendo en privado...`
+                      : "Las partes te escucharon y están respondiendo..."}
                   </span>
                 </div>
               )}
@@ -816,11 +1436,96 @@ export default function MediationRoom({
               </div>
             )}
 
-            {/* Error Banner */}
-            {roomError && (
-              <div className="flex shrink-0 items-center gap-2 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{roomError}</span>
+            {/* Live Mesa Viva / Mic Capture Banner with Real Audio Volume Meter & 3s Countdown */}
+            {(isListening || (mesaVivaActive && speakingRole)) && (
+              <div
+                className={`shrink-0 border-t px-4 py-2 text-xs ${
+                  speakingRole
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+                    : "border-red-200 bg-red-50/95 text-red-950"
+                }`}
+              >
+                {speakingRole ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-semibold text-emerald-800">
+                      <Volume2 className="h-4 w-4 animate-pulse" />
+                      <span>
+                        Mesa Viva en pausa anti-eco mientras habla{" "}
+                        <strong>
+                          {speakingRole === "avatarA"
+                            ? mediationCase.avatarA.nombre
+                            : mediationCase.avatarB.nombre}
+                        </strong>{" "}
+                        — tu micrófono se reactivará automáticamente al terminar.
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2.5 font-bold text-red-700">
+                        <span className="relative flex h-2.5 w-2.5">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
+                          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
+                        </span>
+                        <Radio className="h-3.5 w-3.5" />
+                        <span>
+                          {mesaVivaActive
+                            ? hasSpokenInTurn
+                              ? silenceProgressMs > 300
+                                ? `Pausa detectada (${silenceSecDisplay}s / 3.0s)...`
+                                : `Mesa Viva captando tu voz (${formattedRecTime})`
+                              : "Mesa Viva activa — empieza a hablar cuando quieras"
+                            : `Grabando (${formattedRecTime})`}
+                        </span>
+
+                        {/* Live mic audio level bar */}
+                        <div
+                          className="flex h-2.5 w-20 items-center overflow-hidden rounded-full bg-red-200"
+                          title="Nivel de entrada del micrófono"
+                        >
+                          <div
+                            className="h-full rounded-full bg-red-600 transition-all duration-75"
+                            style={{ width: `${Math.max(6, audioLevel)}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {!mesaVivaActive && (
+                          <button
+                            type="button"
+                            onClick={() => stopRecording(false)}
+                            className="rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                          >
+                            Solo transcribir
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => stopRecording(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-emerald-700"
+                        >
+                          <Send className="h-3 w-3" />
+                          Enviar ahora
+                        </button>
+                      </div>
+                    </div>
+                    {interimTranscript && (
+                      <p className="mt-1.5 rounded bg-white/80 px-2.5 py-1 text-[11px] italic text-slate-700">
+                        Vista previa en vivo: &ldquo;{interimTranscript}&rdquo;
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Mic / Room Error Banner */}
+            {(micError || roomError) && (
+              <div className="flex shrink-0 items-start gap-2 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-800">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>{micError ?? roomError}</span>
               </div>
             )}
 
@@ -879,57 +1584,69 @@ export default function MediationRoom({
                     </>
                   )}
                 </div>
-
-                {isListening && (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-red-600">
-                    <span className="h-2 w-2 animate-ping rounded-full bg-red-600" />
-                    Escuchando micrófono (es-MX)...
-                  </span>
-                )}
               </div>
 
               <div className="flex items-end gap-2">
-                {sttSupported && (
-                  <button
-                    type="button"
-                    onClick={handleToggleMic}
-                    disabled={isSending || isEvaluating}
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
-                      isListening
-                        ? "border-red-500 bg-red-600 text-white shadow-sm"
-                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                    } disabled:opacity-50`}
-                    title={
-                      isListening
-                        ? "Detener dictado de voz"
-                        : "Hablar por micrófono (es-MX)"
-                    }
-                  >
-                    {isListening ? (
+                <button
+                  type="button"
+                  onClick={handleToggleManualMic}
+                  disabled={isSending || isEvaluating || isTranscribing}
+                  className={`inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                    isListening || mesaVivaActive
+                      ? "border-red-500 bg-red-600 text-white shadow-sm hover:bg-red-700"
+                      : "border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  } disabled:opacity-50`}
+                  title={
+                    mesaVivaActive
+                      ? "Pausar Mesa Viva"
+                      : isListening
+                        ? "Detener grabación"
+                        : "Grabar intervención manual"
+                  }
+                >
+                  {isListening || mesaVivaActive ? (
+                    <>
                       <MicOff className="h-4 w-4" />
-                    ) : (
+                      <span className="hidden sm:inline">
+                        {mesaVivaActive ? "Pausar" : "Detener"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
                       <Mic className="h-4 w-4" />
-                    )}
-                  </button>
-                )}
+                      <span className="hidden sm:inline">Hablar</span>
+                    </>
+                  )}
+                </button>
 
                 <textarea
                   rows={2}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  disabled={isSending || isEvaluating}
-                  placeholder="Escribe o dicta tu intervención como Persona Facilitadora... (Enter para enviar, Shift+Enter para salto de línea)"
+                  disabled={isSending || isEvaluating || isTranscribing}
+                  placeholder="Usa «Mesa Viva (3s)» para hablar manos libres, o escribe aquí como respaldo... (Enter para enviar)"
                   className="max-h-28 min-h-[42px] flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none disabled:bg-slate-100"
                 />
 
                 <button
                   type="button"
-                  onClick={() => handleSend()}
-                  disabled={!input.trim() || isSending || isEvaluating}
+                  onClick={() => {
+                    if (isListening) {
+                      stopRecording(true);
+                    } else {
+                      void handleSend();
+                    }
+                  }}
+                  disabled={
+                    (!isListening && !input.trim()) ||
+                    isSending ||
+                    isEvaluating ||
+                    isTranscribing
+                  }
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {isSending ? (
+                  {isSending || isTranscribing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Send className="h-4 w-4" />
@@ -954,7 +1671,9 @@ export default function MediationRoom({
             onUpdateRotafolio={onUpdateRotafolio}
             onUpdateConvenio={onUpdateConvenio}
             onInsertPromptSuggestion={(example) => {
-              setInput((prev) => (prev.trim() ? `${prev.trim()} ${example}` : example));
+              setInput((prev) =>
+                prev.trim() ? `${prev.trim()} ${example}` : example
+              );
               setMobileView("sala");
             }}
           />

@@ -14,6 +14,8 @@ import {
 import {
   ChatRoomRequestSchema,
   ChatRoomResponseSchema,
+  DEFAULT_DAM_CHECKLIST,
+  type DamChecklist,
 } from "@/types/mediation";
 
 export const maxDuration = 60;
@@ -34,6 +36,8 @@ export async function POST(request: Request) {
       currentStage: payload.currentStage,
       avatarAState: payload.avatarAState,
       avatarBState: payload.avatarBState,
+      solicitante: payload.solicitante,
+      damChecklist: payload.damChecklist ?? DEFAULT_DAM_CHECKLIST,
       lastSpeaker: payload.lastSpeaker,
       rotafolio: payload.rotafolio,
     });
@@ -79,15 +83,93 @@ Responde exclusivamente en formato JSON estricto como el avatar correspondiente.
 
     const parsed = parseModelJson(response.text) as Record<string, unknown>;
 
-    // Enforce hard invariants before Zod validation
+    // Normalize replies array & enforce hard invariants before Zod validation
+    let normalizedReplies: Array<{ speaker: "avatarA" | "avatarB"; message: string }> = [];
+
+    if (Array.isArray(parsed.replies)) {
+      for (const item of parsed.replies) {
+        if (
+          item &&
+          typeof item === "object" &&
+          ((item as Record<string, unknown>).speaker === "avatarA" ||
+            (item as Record<string, unknown>).speaker === "avatarB") &&
+          typeof (item as Record<string, unknown>).message === "string" &&
+          String((item as Record<string, unknown>).message).trim().length > 0
+        ) {
+          normalizedReplies.push({
+            speaker: (item as Record<string, unknown>).speaker as
+              | "avatarA"
+              | "avatarB",
+            message: String((item as Record<string, unknown>).message).trim(),
+          });
+        }
+      }
+    }
+
+    if (
+      normalizedReplies.length === 0 &&
+      (parsed.speaker === "avatarA" || parsed.speaker === "avatarB") &&
+      typeof parsed.message === "string" &&
+      parsed.message.trim().length > 0
+    ) {
+      normalizedReplies = [
+        {
+          speaker: parsed.speaker,
+          message: parsed.message.trim(),
+        },
+      ];
+    }
+
     if (payload.caucusTarget) {
-      parsed.speaker = payload.caucusTarget;
+      const targetMsg =
+        normalizedReplies.find((r) => r.speaker === payload.caucusTarget)
+          ?.message ??
+        normalizedReplies[0]?.message ??
+        (typeof parsed.message === "string" ? parsed.message.trim() : "");
+
+      normalizedReplies = [
+        {
+          speaker: payload.caucusTarget,
+          message: targetMsg,
+        },
+      ];
       // Preserve absent party's state untouched during caucus
       if (payload.caucusTarget === "avatarA") {
         parsed.avatarBState = payload.avatarBState;
       } else {
         parsed.avatarAState = payload.avatarAState;
       }
+    } else if (normalizedReplies.length > 2) {
+      normalizedReplies = normalizedReplies.slice(0, 2);
+    }
+
+    if (normalizedReplies.length > 0) {
+      parsed.replies = normalizedReplies;
+      parsed.speaker = normalizedReplies[0].speaker;
+      parsed.message = normalizedReplies[0].message;
+    }
+
+    // Merge DAM checklist monotonically so completed milestones never regress
+    const prevDam: DamChecklist = payload.damChecklist ?? DEFAULT_DAM_CHECKLIST;
+    const rawDam = (parsed.damChecklist ?? {}) as Partial<Record<keyof DamChecklist, unknown>>;
+    const mergedDam: DamChecklist = {
+      saludoYPresentacion: prevDam.saludoYPresentacion || Boolean(rawDam.saludoYPresentacion),
+      voluntariedad: prevDam.voluntariedad || Boolean(rawDam.voluntariedad),
+      confidencialidad: prevDam.confidencialidad || Boolean(rawDam.confidencialidad),
+      rolYExperiencia: prevDam.rolYExperiencia || Boolean(rawDam.rolYExperiencia),
+      procesoYCosaJuzgada: prevDam.procesoYCosaJuzgada || Boolean(rawDam.procesoYCosaJuzgada),
+      caucus: prevDam.caucus || Boolean(rawDam.caucus),
+      reglasYCierreDam: prevDam.reglasYCierreDam || Boolean(rawDam.reglasYCierreDam),
+      solicitudYTurnoInicio:
+        prevDam.solicitudYTurnoInicio || Boolean(rawDam.solicitudYTurnoInicio),
+    };
+    parsed.damChecklist = mergedDam;
+
+    if (
+      parsed.directorAction !== "RESPOND_NOW" &&
+      parsed.directorAction !== "LISTEN_AND_WAIT"
+    ) {
+      parsed.directorAction = "RESPOND_NOW";
     }
 
     if (!payload.tutorMode) {

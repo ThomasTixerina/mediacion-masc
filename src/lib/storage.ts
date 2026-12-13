@@ -100,7 +100,7 @@ export function saveSessionRecord(
   record: MediationSessionRecord
 ): MediationSessionRecord[] {
   const existing = loadSessions().filter((s) => s.id !== record.id);
-  const updated = [record, ...existing].slice(0, 25);
+  const updated = [record, ...existing].slice(0, 50);
   if (isBrowser()) {
     try {
       window.localStorage.setItem(
@@ -112,6 +112,32 @@ export function saveSessionRecord(
     }
   }
   return updated;
+}
+
+export function deleteSessionRecord(sessionId: string): MediationSessionRecord[] {
+  const updated = loadSessions().filter((s) => s.id !== sessionId);
+  if (isBrowser()) {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.SESSIONS,
+        JSON.stringify(updated)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return updated;
+}
+
+export function clearAllSessionRecords(): MediationSessionRecord[] {
+  if (isBrowser()) {
+    try {
+      window.localStorage.removeItem(STORAGE_KEYS.SESSIONS);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return [];
 }
 
 export function loadActiveSession(): MediationSessionRecord | null {

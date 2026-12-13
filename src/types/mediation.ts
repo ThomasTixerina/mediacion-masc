@@ -120,6 +120,29 @@ export interface ConvenioState {
   alertaValidacionNNAConfirmada: boolean;
 }
 
+export const DamChecklistSchema = z.object({
+  saludoYPresentacion: z.boolean().default(false),
+  voluntariedad: z.boolean().default(false),
+  confidencialidad: z.boolean().default(false),
+  rolYExperiencia: z.boolean().default(false),
+  procesoYCosaJuzgada: z.boolean().default(false),
+  caucus: z.boolean().default(false),
+  reglasYCierreDam: z.boolean().default(false),
+  solicitudYTurnoInicio: z.boolean().default(false),
+});
+export type DamChecklist = z.infer<typeof DamChecklistSchema>;
+
+export const DEFAULT_DAM_CHECKLIST: DamChecklist = {
+  saludoYPresentacion: false,
+  voluntariedad: false,
+  confidencialidad: false,
+  rolYExperiencia: false,
+  procesoYCosaJuzgada: false,
+  caucus: false,
+  reglasYCierreDam: false,
+  solicitudYTurnoInicio: false,
+};
+
 export const ChatRoomRequestSchema = z.object({
   mediationCase: GeneratedCaseSchema,
   messages: z.array(
@@ -143,6 +166,8 @@ export const ChatRoomRequestSchema = z.object({
   currentStage: z.number().int().min(1).max(6),
   avatarAState: AvatarStateSchema,
   avatarBState: AvatarStateSchema,
+  solicitante: z.enum(["avatarA", "avatarB"]).optional(),
+  damChecklist: DamChecklistSchema.optional(),
   lastSpeaker: z.enum(["avatarA", "avatarB"]).nullable().optional(),
   rotafolio: z
     .object({
@@ -169,11 +194,20 @@ export const ChatRoomRequestSchema = z.object({
 });
 export type ChatRoomRequest = z.infer<typeof ChatRoomRequestSchema>;
 
-export const ChatRoomResponseSchema = z.object({
+export const AvatarReplyItemSchema = z.object({
   speaker: z.enum(["avatarA", "avatarB"]),
   message: z.string().min(1),
+});
+export type AvatarReplyItem = z.infer<typeof AvatarReplyItemSchema>;
+
+export const ChatRoomResponseSchema = z.object({
+  directorAction: z.enum(["RESPOND_NOW", "LISTEN_AND_WAIT"]).default("RESPOND_NOW"),
+  speaker: z.enum(["avatarA", "avatarB"]),
+  message: z.string().min(1),
+  replies: z.array(AvatarReplyItemSchema).min(1).max(2).optional(),
   avatarAState: AvatarStateSchema,
   avatarBState: AvatarStateSchema,
+  damChecklist: DamChecklistSchema.optional(),
   detectedTechnique: z.string().min(1),
   tutorHint: z.string().nullable(),
   suggestedStage: z.number().int().min(1).max(6),
@@ -291,6 +325,8 @@ export interface MediationSessionRecord {
   elapsedSeconds: number;
   currentStage: number;
   tutorMode: boolean;
+  solicitante?: "avatarA" | "avatarB";
+  damChecklist?: DamChecklist;
   avatarAState: AvatarState;
   avatarBState: AvatarState;
   messages: ChatMessage[];

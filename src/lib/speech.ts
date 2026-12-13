@@ -1,6 +1,7 @@
 import type { Gender } from "@/types/mediation";
 
 export interface SpeechRecognitionEventLike {
+  resultIndex: number;
   results: {
     length: number;
     [index: number]: {
@@ -49,6 +50,22 @@ export function createSpeechRecognition(): SpeechRecognitionLike | null {
   recognition.continuous = true;
   recognition.interimResults = true;
   return recognition;
+}
+
+export function describeSpeechError(errorCode: string): string {
+  switch (errorCode) {
+    case "not-allowed":
+    case "service-not-allowed":
+      return "El navegador bloqueó el acceso al micrófono. Haz clic en el ícono de candado/micrófono en la barra de direcciones y permite el acceso.";
+    case "audio-capture":
+      return "No se detectó ningún micrófono conectado o disponible en tu dispositivo.";
+    case "no-speech":
+      return "No se detectó voz en el micrófono. Acércate un poco e intenta hablar de nuevo.";
+    case "network":
+      return "El servicio de reconocimiento de voz del navegador tuvo un corte de red. Intenta de nuevo o usa la caja de texto.";
+    default:
+      return `Error de reconocimiento de voz (${errorCode}). Puedes volver a intentar o escribir tu intervención.`;
+  }
 }
 
 function getSpanishVoices(): SpeechSynthesisVoice[] {
@@ -112,7 +129,6 @@ export function pickAvatarVoice(
   if (role === "avatarA") {
     selected = genderMatched[0] ?? voices[0] ?? null;
   } else {
-    // Pick a different voice for Avatar B if available
     const firstAvatarVoice = voices[0] ?? null;
     selected =
       genderMatched.find((v) => v.name !== firstAvatarVoice?.name) ??
@@ -122,16 +138,28 @@ export function pickAvatarVoice(
       null;
   }
 
-  // Distinct pitch & rate per avatar & gender so both voices sound clearly different even on systems with 1 Spanish voice
   const basePitch = gender === "F" ? 1.12 : 0.88;
   const pitch =
-    role === "avatarA" ? basePitch : Math.max(0.75, Math.min(1.3, basePitch + (gender === "F" ? 0.08 : -0.06)));
+    role === "avatarA"
+      ? basePitch
+      : Math.max(
+          0.75,
+          Math.min(1.3, basePitch + (gender === "F" ? 0.08 : -0.06))
+        );
   const rate = role === "avatarA" ? 1.0 : 0.96;
 
   return { voice: selected, pitch, rate };
 }
 
+let activeQueueToken = 0;
+let activePauseTimer: number | null = null;
+
 export function stopSpeaking(): void {
+  activeQueueToken += 1;
+  if (activePauseTimer !== null && typeof window !== "undefined") {
+    window.clearTimeout(activePauseTimer);
+    activePauseTimer = null;
+  }
   if (isTTSSupported()) {
     window.speechSynthesis.cancel();
   }
@@ -144,26 +172,74 @@ export function speakAvatarMessage(params: {
   onStart?: () => void;
   onEnd?: () => void;
 }): void {
-  if (!isTTSSupported()) {
-    params.onEnd?.();
+  speakAvatarQueue(
+    [{ text: params.text, role: params.role, gender: params.gender }],
+    {
+      onRoleStart: () => params.onStart?.(),
+      onComplete: () => params.onEnd?.(),
+    }
+  );
+}
+
+export function speakAvatarQueue(
+  items: Array<{ text: string; role: "avatarA" | "avatarB"; gender: Gender }>,
+  callbacks?: {
+    onRoleStart?: (role: "avatarA" | "avatarB") => void;
+    onComplete?: () => void;
+  }
+): void {
+  if (!isTTSSupported() || items.length === 0) {
+    callbacks?.onComplete?.();
     return;
   }
 
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(params.text);
-  utterance.lang = "es-MX";
+  stopSpeaking();
+  const token = activeQueueToken;
 
-  const { voice, pitch, rate } = pickAvatarVoice(params.role, params.gender);
-  if (voice) {
-    utterance.voice = voice;
-    utterance.lang = voice.lang || "es-MX";
-  }
-  utterance.pitch = pitch;
-  utterance.rate = rate;
+  const speakIndex = (idx: number) => {
+    if (token !== activeQueueToken) return;
+    if (idx >= items.length) {
+      callbacks?.onComplete?.();
+      return;
+    }
 
-  utterance.onstart = () => params.onStart?.();
-  utterance.onend = () => params.onEnd?.();
-  utterance.onerror = () => params.onEnd?.();
+    const current = items[idx];
+    const utterance = new SpeechSynthesisUtterance(current.text);
+    utterance.lang = "es-MX";
 
-  window.speechSynthesis.speak(utterance);
+    const { voice, pitch, rate } = pickAvatarVoice(
+      current.role,
+      current.gender
+    );
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang || "es-MX";
+    }
+    utterance.pitch = pitch;
+    utterance.rate = rate;
+
+    utterance.onstart = () => {
+      if (token !== activeQueueToken) return;
+      callbacks?.onRoleStart?.(current.role);
+    };
+
+    const advance = () => {
+      if (token !== activeQueueToken) return;
+      if (idx + 1 < items.length) {
+        activePauseTimer = window.setTimeout(() => {
+          activePauseTimer = null;
+          speakIndex(idx + 1);
+        }, 350);
+      } else {
+        callbacks?.onComplete?.();
+      }
+    };
+
+    utterance.onend = advance;
+    utterance.onerror = advance;
+
+    window.speechSynthesis.speak(utterance);
+  };
+
+  speakIndex(0);
 }

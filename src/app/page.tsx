@@ -2,13 +2,16 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import EvaluationReport from "@/components/EvaluationReport";
+import HistoryView from "@/components/HistoryView";
 import Lobby from "@/components/Lobby";
 import MediationRoom from "@/components/MediationRoom";
 import { PRELOADED_CASES } from "@/lib/cases";
 import {
+  clearAllSessionRecords,
   createEmptyConvenio,
   createEmptyRotafolio,
   deleteCustomCase,
+  deleteSessionRecord,
   loadActiveSession,
   loadCustomCases,
   loadSessions,
@@ -16,20 +19,56 @@ import {
   saveCustomCase,
   saveSessionRecord,
 } from "@/lib/storage";
-import type {
-  AvatarState,
-  CaucusTarget,
-  ChatMessage,
-  ConvenioState,
-  Difficulty,
-  EvaluationReportData,
-  MediationCase,
-  MediationSessionRecord,
-  RotafolioState,
-  RubricNumericScore,
+import {
+  DEFAULT_DAM_CHECKLIST,
+  type AvatarState,
+  type CaucusTarget,
+  type ChatMessage,
+  type ConvenioState,
+  type DamChecklist,
+  type Difficulty,
+  type EvaluationReportData,
+  type MediationCase,
+  type MediationSessionRecord,
+  type RotafolioState,
+  type RubricNumericScore,
 } from "@/types/mediation";
 
-type AppView = "lobby" | "room" | "report";
+type AppView = "lobby" | "room" | "report" | "history";
+
+function buildFreshSession(params: {
+  mediationCase: MediationCase;
+  difficulty: Difficulty;
+  durationMinutes: 20 | 40 | 60;
+  tutorMode: boolean;
+}): MediationSessionRecord {
+  const now = new Date().toISOString();
+  return {
+    id: `session-${Date.now()}`,
+    createdAt: now,
+    updatedAt: now,
+    mediationCase: params.mediationCase,
+    difficulty: params.difficulty,
+    durationMinutes: params.durationMinutes,
+    elapsedSeconds: 0,
+    currentStage: 1,
+    tutorMode: params.tutorMode,
+    solicitante: Math.random() < 0.5 ? "avatarA" : "avatarB",
+    damChecklist: { ...DEFAULT_DAM_CHECKLIST },
+    avatarAState: {
+      emocion: params.mediationCase.avatarA.emocionInicial,
+      estres: params.mediationCase.avatarA.estresInicial,
+    },
+    avatarBState: {
+      emocion: params.mediationCase.avatarB.emocionInicial,
+      estres: params.mediationCase.avatarB.estresInicial,
+    },
+    messages: [],
+    rotafolio: createEmptyRotafolio(),
+    convenio: createEmptyConvenio(),
+    evaluation: null,
+  };
+}
 
 export default function HomePage() {
   const [view, setView] = useState<AppView>("lobby");
@@ -37,7 +76,13 @@ export default function HomePage() {
 
   const [customCases, setCustomCases] = useState<MediationCase[]>([]);
   const [pastSessions, setPastSessions] = useState<MediationSessionRecord[]>([]);
-  const [currentSession, setCurrentSession] =
+
+  // Live unfinished session in progress (cleared automatically once evaluated!)
+  const [activeSession, setActiveSession] =
+    useState<MediationSessionRecord | null>(null);
+
+  // Archived evaluated session currently opened in EvaluationReport
+  const [reportSession, setReportSession] =
     useState<MediationSessionRecord | null>(null);
 
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -48,8 +93,11 @@ export default function HomePage() {
     setCustomCases(loadCustomCases());
     setPastSessions(loadSessions());
     const savedActive = loadActiveSession();
-    if (savedActive) {
-      setCurrentSession(savedActive);
+    // Only restore unfinished sessions as active; evaluated sessions live exclusively in History
+    if (savedActive && !savedActive.evaluation) {
+      setActiveSession(savedActive);
+    } else if (savedActive?.evaluation) {
+      saveActiveSession(null);
     }
 
     fetch("/api/health")
@@ -58,102 +106,94 @@ export default function HomePage() {
       .catch(() => setHasApiKey(null));
   }, []);
 
-  // Persist active session whenever it changes
-  const persistSession = useCallback(
-    (
-      updater: (
-        prev: MediationSessionRecord
-      ) => MediationSessionRecord,
-      alsoSaveToHistory = false
-    ) => {
-      setCurrentSession((prev) => {
+  const persistActiveSession = useCallback(
+    (updater: (prev: MediationSessionRecord) => MediationSessionRecord) => {
+      setActiveSession((prev) => {
         if (!prev) return prev;
         const next: MediationSessionRecord = {
           ...updater(prev),
           updatedAt: new Date().toISOString(),
         };
         saveActiveSession(next);
-        if (alsoSaveToHistory) {
-          setPastSessions(saveSessionRecord(next));
-        }
         return next;
       });
     },
     []
   );
 
-  const handleStartSimulation = (params: {
-    mediationCase: MediationCase;
-    difficulty: Difficulty;
-    durationMinutes: 20 | 40 | 60;
-    tutorMode: boolean;
-  }) => {
-    const now = new Date().toISOString();
-    const newSession: MediationSessionRecord = {
-      id: `session-${Date.now()}`,
-      createdAt: now,
-      updatedAt: now,
-      mediationCase: params.mediationCase,
-      difficulty: params.difficulty,
-      durationMinutes: params.durationMinutes,
-      elapsedSeconds: 0,
-      currentStage: 1,
-      tutorMode: params.tutorMode,
-      avatarAState: {
-        emocion: params.mediationCase.avatarA.emocionInicial,
-        estres: params.mediationCase.avatarA.estresInicial,
-      },
-      avatarBState: {
-        emocion: params.mediationCase.avatarB.emocionInicial,
-        estres: params.mediationCase.avatarB.estresInicial,
-      },
-      messages: [],
-      rotafolio: createEmptyRotafolio(),
-      convenio: createEmptyConvenio(),
-      evaluation: null,
-    };
+  const handleStartSimulation = useCallback(
+    (params: {
+      mediationCase: MediationCase;
+      difficulty: Difficulty;
+      durationMinutes: 20 | 40 | 60;
+      tutorMode: boolean;
+    }) => {
+      const fresh = buildFreshSession(params);
+      setActiveSession(fresh);
+      saveActiveSession(fresh);
+      setEvalError(null);
+      setView("room");
+    },
+    []
+  );
 
-    setCurrentSession(newSession);
-    saveActiveSession(newSession);
-    setEvalError(null);
-    setView("room");
-  };
+  const handleResetCurrentSession = useCallback(() => {
+    if (!activeSession) return;
+    handleStartSimulation({
+      mediationCase: activeSession.mediationCase,
+      difficulty: activeSession.difficulty,
+      durationMinutes: activeSession.durationMinutes,
+      tutorMode: activeSession.tutorMode,
+    });
+  }, [activeSession, handleStartSimulation]);
+
+  const handleDiscardActiveSession = useCallback(() => {
+    setActiveSession(null);
+    saveActiveSession(null);
+  }, []);
 
   const handleTickSecond = useCallback(() => {
-    persistSession((prev) => ({
+    persistActiveSession((prev) => ({
       ...prev,
       elapsedSeconds: prev.elapsedSeconds + 1,
     }));
-  }, [persistSession]);
+  }, [persistActiveSession]);
 
   const handleStageChange = useCallback(
     (stage: number) => {
-      persistSession((prev) => ({ ...prev, currentStage: stage }));
+      persistActiveSession((prev) => ({ ...prev, currentStage: stage }));
     },
-    [persistSession]
+    [persistActiveSession]
   );
 
   const handleToggleTutorMode = useCallback(() => {
-    persistSession((prev) => ({ ...prev, tutorMode: !prev.tutorMode }));
-  }, [persistSession]);
+    persistActiveSession((prev) => ({ ...prev, tutorMode: !prev.tutorMode }));
+  }, [persistActiveSession]);
 
   const handleNewTurn = useCallback(
     (params: {
       mediatorMessage: ChatMessage;
-      avatarMessage: ChatMessage;
+      avatarMessages: ChatMessage[];
       avatarAState: AvatarState;
       avatarBState: AvatarState;
       suggestedStage: number;
+      damChecklist?: DamChecklist;
     }) => {
-      persistSession((prev) => ({
+      persistActiveSession((prev) => ({
         ...prev,
-        messages: [...prev.messages, params.mediatorMessage, params.avatarMessage],
+        messages: [
+          ...prev.messages,
+          params.mediatorMessage,
+          ...params.avatarMessages,
+        ],
         avatarAState: params.avatarAState,
         avatarBState: params.avatarBState,
+        damChecklist:
+          params.damChecklist ?? prev.damChecklist ?? DEFAULT_DAM_CHECKLIST,
         currentStage: Math.max(prev.currentStage, params.suggestedStage),
       }));
     },
-    [persistSession]
+    [persistActiveSession]
   );
 
   const handleAppendSystemMessage = useCallback(
@@ -167,30 +207,30 @@ export default function HomePage() {
         isCaucus: caucusTarget !== null,
         caucusTarget,
       };
-      persistSession((prev) => ({
+      persistActiveSession((prev) => ({
         ...prev,
         messages: [...prev.messages, sysMsg],
       }));
     },
-    [persistSession]
+    [persistActiveSession]
   );
 
   const handleUpdateRotafolio = useCallback(
     (rotafolio: RotafolioState) => {
-      persistSession((prev) => ({ ...prev, rotafolio }));
+      persistActiveSession((prev) => ({ ...prev, rotafolio }));
     },
-    [persistSession]
+    [persistActiveSession]
   );
 
   const handleUpdateConvenio = useCallback(
     (convenio: ConvenioState) => {
-      persistSession((prev) => ({ ...prev, convenio }));
+      persistActiveSession((prev) => ({ ...prev, convenio }));
     },
-    [persistSession]
+    [persistActiveSession]
   );
 
   const handleFinishAndEvaluate = async () => {
-    if (!currentSession || isEvaluating) return;
+    if (!activeSession || isEvaluating) return;
     setIsEvaluating(true);
     setEvalError(null);
 
@@ -200,33 +240,46 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mediationCase: {
-            titulo: currentSession.mediationCase.titulo,
-            materia: currentSession.mediationCase.materia,
-            involucraNNA: currentSession.mediationCase.involucraNNA,
-            resumenPublico: currentSession.mediationCase.resumenPublico,
-            avatarA: currentSession.mediationCase.avatarA,
-            avatarB: currentSession.mediationCase.avatarB,
+            titulo: activeSession.mediationCase.titulo,
+            materia: activeSession.mediationCase.materia,
+            involucraNNA: activeSession.mediationCase.involucraNNA,
+            resumenPublico: activeSession.mediationCase.resumenPublico,
+            avatarA: activeSession.mediationCase.avatarA,
+            avatarB: activeSession.mediationCase.avatarB,
           },
-          messages: currentSession.messages,
-          rotafolio: currentSession.rotafolio,
-          convenio: currentSession.convenio,
-          difficulty: currentSession.difficulty,
-          durationMinutes: currentSession.durationMinutes,
-          elapsedSeconds: currentSession.elapsedSeconds,
-          currentStage: currentSession.currentStage,
+          messages: activeSession.messages,
+          rotafolio: activeSession.rotafolio,
+          convenio: activeSession.convenio,
+          difficulty: activeSession.difficulty,
+          durationMinutes: activeSession.durationMinutes,
+          elapsedSeconds: activeSession.elapsedSeconds,
+          currentStage: activeSession.currentStage,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
         setEvalError(
-          data.error || "No fue posible completar la evaluación de los 20 criterios."
+          data.error ||
+            "No fue posible completar la evaluación de los 20 criterios."
         );
         return;
       }
 
       const evaluation = data.evaluation as EvaluationReportData;
-      persistSession((prev) => ({ ...prev, evaluation }), true);
+      const archivedSession: MediationSessionRecord = {
+        ...activeSession,
+        evaluation,
+        updatedAt: new Date().toISOString(),
+      };
+
+      // 1. Archive evaluated session into History
+      setPastSessions(saveSessionRecord(archivedSession));
+      // 2. Clean & reset active room state so next practice starts 100% from scratch
+      setActiveSession(null);
+      saveActiveSession(null);
+      // 3. Open archived report
+      setReportSession(archivedSession);
       setView("report");
     } catch {
       setEvalError(
@@ -239,40 +292,80 @@ export default function HomePage() {
 
   const handleUpdateSelfAssessment = useCallback(
     (newScore: RubricNumericScore) => {
-      persistSession(
-        (prev) => {
-          if (!prev.evaluation) return prev;
-          return {
-            ...prev,
-            evaluation: {
-              ...prev.evaluation,
-              criterios: prev.evaluation.criterios.map((c) =>
-                c.id === 5 ? { ...c, score: newScore } : c
-              ),
-            },
-          };
-        },
-        true
-      );
+      setReportSession((prev) => {
+        if (!prev || !prev.evaluation) return prev;
+        const updated: MediationSessionRecord = {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          evaluation: {
+            ...prev.evaluation,
+            criterios: prev.evaluation.criterios.map((c) =>
+              c.id === 5 ? { ...c, score: newScore } : c
+            ),
+          },
+        };
+        setPastSessions(saveSessionRecord(updated));
+        return updated;
+      });
     },
-    [persistSession]
+    []
   );
 
-  if (view === "report" && currentSession?.evaluation) {
+  if (view === "history") {
+    return (
+      <HistoryView
+        sessions={pastSessions}
+        onBackToLobby={() => setView("lobby")}
+        onOpenReport={(session) => {
+          setReportSession(session);
+          setView("report");
+        }}
+        onRepeatCaseFromScratch={(session) => {
+          handleStartSimulation({
+            mediationCase: session.mediationCase,
+            difficulty: session.difficulty,
+            durationMinutes: session.durationMinutes,
+            tutorMode: session.tutorMode,
+          });
+        }}
+        onDeleteSession={(sessionId) => {
+          setPastSessions(deleteSessionRecord(sessionId));
+          setReportSession((prev) => (prev?.id === sessionId ? null : prev));
+        }}
+        onClearAllHistory={() => {
+          setPastSessions(clearAllSessionRecords());
+          setReportSession(null);
+        }}
+      />
+    );
+  }
+
+  if (view === "report" && reportSession?.evaluation) {
     return (
       <EvaluationReport
-        mediationCase={currentSession.mediationCase}
-        difficulty={currentSession.difficulty}
-        elapsedSeconds={currentSession.elapsedSeconds}
-        evaluation={currentSession.evaluation}
+        mediationCase={reportSession.mediationCase}
+        difficulty={reportSession.difficulty}
+        elapsedSeconds={reportSession.elapsedSeconds}
+        evaluation={reportSession.evaluation}
+        messages={reportSession.messages}
+        rotafolio={reportSession.rotafolio}
+        convenio={reportSession.convenio}
         onUpdateSelfAssessment={handleUpdateSelfAssessment}
-        onReturnToRoom={() => setView("room")}
+        onOpenHistory={() => setView("history")}
+        onRepeatCaseFromScratch={() => {
+          handleStartSimulation({
+            mediationCase: reportSession.mediationCase,
+            difficulty: reportSession.difficulty,
+            durationMinutes: reportSession.durationMinutes,
+            tutorMode: reportSession.tutorMode,
+          });
+        }}
         onNewSimulation={() => setView("lobby")}
       />
     );
   }
 
-  if (view === "room" && currentSession) {
+  if (view === "room" && activeSession) {
     return (
       <div className="relative">
         {evalError && (
@@ -293,17 +386,19 @@ export default function HomePage() {
           </div>
         )}
         <MediationRoom
-          mediationCase={currentSession.mediationCase}
-          difficulty={currentSession.difficulty}
-          durationMinutes={currentSession.durationMinutes}
-          elapsedSeconds={currentSession.elapsedSeconds}
-          currentStage={currentSession.currentStage}
-          tutorMode={currentSession.tutorMode}
-          avatarAState={currentSession.avatarAState}
-          avatarBState={currentSession.avatarBState}
-          messages={currentSession.messages}
-          rotafolio={currentSession.rotafolio}
-          convenio={currentSession.convenio}
+          mediationCase={activeSession.mediationCase}
+          difficulty={activeSession.difficulty}
+          durationMinutes={activeSession.durationMinutes}
+          elapsedSeconds={activeSession.elapsedSeconds}
+          currentStage={activeSession.currentStage}
+          tutorMode={activeSession.tutorMode}
+          solicitante={activeSession.solicitante}
+          damChecklist={activeSession.damChecklist ?? DEFAULT_DAM_CHECKLIST}
+          avatarAState={activeSession.avatarAState}
+          avatarBState={activeSession.avatarBState}
+          messages={activeSession.messages}
+          rotafolio={activeSession.rotafolio}
+          convenio={activeSession.convenio}
           hasApiKey={hasApiKey}
           isEvaluating={isEvaluating}
           onTickSecond={handleTickSecond}
@@ -314,6 +409,7 @@ export default function HomePage() {
           onUpdateRotafolio={handleUpdateRotafolio}
           onUpdateConvenio={handleUpdateConvenio}
           onFinishAndEvaluate={handleFinishAndEvaluate}
+          onResetCurrentSession={handleResetCurrentSession}
           onExitToLobby={() => setView("lobby")}
         />
       </div>
@@ -325,12 +421,14 @@ export default function HomePage() {
       preloadedCases={PRELOADED_CASES}
       customCases={customCases}
       pastSessions={pastSessions}
-      activeSession={currentSession}
+      activeSession={activeSession}
       hasApiKey={hasApiKey}
       onStartSimulation={handleStartSimulation}
       onResumeActiveSession={() => setView("room")}
+      onDiscardActiveSession={handleDiscardActiveSession}
+      onOpenHistory={() => setView("history")}
       onOpenPastEvaluation={(session) => {
-        setCurrentSession(session);
+        setReportSession(session);
         setView("report");
       }}
       onCustomCaseCreated={(created) => {

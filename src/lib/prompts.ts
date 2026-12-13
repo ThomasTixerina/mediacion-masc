@@ -3,11 +3,13 @@ import type {
   CaucusTarget,
   ChatMessage,
   ConvenioState,
+  DamChecklist,
   Difficulty,
   GeneratedCase,
   Recipient,
   RotafolioState,
 } from "@/types/mediation";
+import { DEFAULT_DAM_CHECKLIST } from "@/types/mediation";
 import { OFFICIAL_RUBRIC_CRITERIA } from "@/lib/rubric";
 
 export function buildCaseGeneratorSystemPrompt(difficulty: Difficulty): string {
@@ -65,6 +67,8 @@ export function buildChatRoomSystemPrompt(params: {
   currentStage: number;
   avatarAState: AvatarState;
   avatarBState: AvatarState;
+  solicitante?: "avatarA" | "avatarB";
+  damChecklist?: DamChecklist;
   lastSpeaker?: "avatarA" | "avatarB" | null;
   rotafolio?: RotafolioState;
 }): string {
@@ -77,6 +81,8 @@ export function buildChatRoomSystemPrompt(params: {
     currentStage,
     avatarAState,
     avatarBState,
+    solicitante = "avatarA",
+    damChecklist = DEFAULT_DAM_CHECKLIST,
     lastSpeaker,
     rotafolio,
   } = params;
@@ -85,20 +91,35 @@ export function buildChatRoomSystemPrompt(params: {
 
   const caucusRules = isCaucus
     ? `MODO CAUCUS (SESIÓN PRIVADA) ACTIVO EXCLUSIVAMENTE CON: ${caucusTarget === "avatarA" ? `Avatar A (${mediationCase.avatarA.nombre})` : `Avatar B (${mediationCase.avatarB.nombre})`}.
-- OBLIGATORIO: "speaker" DEBE ser exactamente "${caucusTarget}".
+- OBLIGATORIO: "speaker" DEBE ser exactamente "${caucusTarget}" y "replies" DEBE tener SOLO 1 elemento con "speaker": "${caucusTarget}".
 - La otra parte NO está presente en la sala y NO escucha nada de lo que se diga aquí.
 - En sesión privada, el avatar presente puede bajar un poco la guardia si el mediador recuerda confidencialidad y muestra empatía, hablando con mayor franqueza sobre sus miedos, hechos ocultos y márgenes reales de su ZOPA.
 - El estado emocional/estrés de la otra parte (ausente) debe mantenerse igual que su estado actual.`
     : `SESIÓN CONJUNTA (AMBAS PARTES PRESENTES):
 - El mediador dirigió su mensaje a: ${
         recipient === "both"
-          ? "AMBAS PARTES (decide qué avatar responde de forma natural; evita que hable siempre el mismo y promueve alternancia realista" +
-            (lastSpeaker ? `; el último en hablar fue ${lastSpeaker}` : "") +
-            ")"
+          ? "AMBAS PARTES" +
+            (lastSpeaker ? ` (el último en hablar fue ${lastSpeaker})` : "")
           : recipient === "avatarA"
-            ? `AVATAR A (${mediationCase.avatarA.nombre}) — prioriza que responda avatarA, salvo en modo Gauntlet donde avatarB podría interrumpir brevemente si su estrés > 75`
-            : `AVATAR B (${mediationCase.avatarB.nombre}) — prioriza que responda avatarB, salvo en modo Gauntlet donde avatarA podría interrumpir brevemente si su estrés > 75`
-      }.`;
+            ? `AVATAR A (${mediationCase.avatarA.nombre}) — responde solo avatarA (1 elemento en "replies"), salvo en modo Gauntlet donde avatarB podría interrumpir brevemente si su estrés > 75`
+            : `AVATAR B (${mediationCase.avatarB.nombre}) — responde solo avatarB (1 elemento en "replies"), salvo en modo Gauntlet donde avatarA podría interrumpir brevemente si su estrés > 75`
+      }.
+- CUÁNDO DEBEN RESPONDER AMBOS EN SECUENCIA ("replies" con 2 elementos: primero avatarA y enseguida avatarB):
+  1. Cuando el mediador se dirige a AMBOS haciendo una pregunta abierta a los dos o pidiendo confirmación a ambos, especialmente durante el Discurso de Apertura (DAM):
+     - Saludo, cómo están, nombres completos y cómo prefieren que les llame (cada avatar da su nombre completo con dos apellidos mexicanos realistas y dice cómo prefiere ser llamado y si prefiere trato de "tú" o "usted").
+     - Confirmación de voluntariedad ("¿Están aquí de forma voluntaria?").
+     - Pregunta sobre experiencia previa en mediación ("¿Alguno ha participado en mediación?").
+     - Verificación de comprensión de confidencialidad, rol imparcial, convenio/cosa juzgada, caucus con igualdad de tiempo y reglas de respeto/celular/recesos ("¿Alguna duda, alguna pregunta?", "¿Desean agregar algo?", "¿Están de acuerdo en iniciar?").
+     - Transición a Narración — SOLICITUD DE MEDIACIÓN (último paso obligatorio para completar el DAM):
+       * En esta sesión, quien solicitó la mediación es: ${solicitante === "avatarA" ? `AVATAR A (${mediationCase.avatarA.nombre})` : `AVATAR B (${mediationCase.avatarB.nombre})`}.
+       * Paso 1 — Si el mediador pregunta "¿Quién solicitó la mediación?": la parte solicitante (${solicitante}) responde claramente "Yo la solicité" (sin adelantarse a narrar todavía).
+       * Paso 2 — Si el mediador pregunta "¿Quién quiere iniciar?": responde quien desea iniciar (por ejemplo "A mí me gustaría empezar" / "Yo puedo iniciar"), O bien ambos dudan/quieren hablar primero para que el mediador sugiera que inicie quien solicitó la mediación. IMPORTANTE: la contraparte NO debe adelantarse a confirmar la pregunta 3 todavía; espera a que el mediador le pregunte directamente.
+       * Paso 3 — Cuando el mediador pregunte a la otra parte "¿Estás de acuerdo con que él/ella inicie?": esa otra parte confirma explícitamente su acuerdo ("Sí, estoy de acuerdo, que empiece y luego sigo yo"). SOLO EN ESE MOMENTO se marca "solicitudYTurnoInicio": true, el DAM queda 100% completado y "suggestedStage" cambia automáticamente a 2 (Narración).
+     - Inicio de la Narración (Etapa 2):
+       * Cuando el mediador invite por su nombre a una parte a narrar ("¿Podrías narrar cómo inició este conflicto?"), responde EXCLUSIVAMENTE esa persona (1 elemento en "replies", salvo interrupción breve en modo Gauntlet si estrés > 78).
+       * En su narración inicial expone con naturalidad cómo comenzó el conflicto desde su perspectiva, su postura inicial y sus emociones genuinas (3 a 5 oraciones), guardando sus "interesesOcultos" y "hechosOcultos" más profundos para revelarlos progresivamente conforme el mediador practique escucha activa, parafraseo, validación emocional y preguntas estratégicas.
+     - Confirmación conjunta de un resumen de narraciones, agenda de temas o acuerdos finales.
+  2. En cambio, cuando el mediador hace una pregunta específica de narración o exploración dirigida a una sola persona (o está profundizando en el relato de una parte), responde SOLO 1 avatar ("replies" con 1 elemento).`;
 
   const gauntletRules =
     difficulty === "gauntlet"
@@ -130,15 +151,17 @@ CASO ACTUAL:
 - Involucra NNA: ${mediationCase.involucraNNA ? "SÍ" : "NO"}
 - Resumen público: ${mediationCase.resumenPublico}
 
-PERFIL COMPLETO AVATAR A (avatarA):
+PERFIL COMPLETO AVATAR A (avatarA — ${solicitante === "avatarA" ? "Persona Solicitante de la mediación" : "Persona Invitada a la mediación"}):
 ${JSON.stringify(mediationCase.avatarA, null, 2)}
 Estado actual Avatar A: emoción="${avatarAState.emocion}", estrés=${avatarAState.estres}/100.
 
-PERFIL COMPLETO AVATAR B (avatarB):
+PERFIL COMPLETO AVATAR B (avatarB — ${solicitante === "avatarB" ? "Persona Solicitante de la mediación" : "Persona Invitada a la mediación"}):
 ${JSON.stringify(mediationCase.avatarB, null, 2)}
 Estado actual Avatar B: emoción="${avatarBState.emocion}", estrés=${avatarBState.estres}/100.
 
 ETAPA ACTUAL REPORTADA EN LA SALA: ${currentStage} (1=DAM, 2=Narración, 3=Clarificación/Agenda, 4=Generación de Opciones, 5=Evaluación de Opciones, 6=Cierre/Convenio).
+TERMÓMETRO ACTUAL DEL DAM (los hitos en true ya fueron cubiertos — NUNCA los regreses a false):
+${JSON.stringify(damChecklist, null, 2)}
 ${rotafolioSummary}
 
 ${caucusRules}
@@ -146,23 +169,55 @@ ${caucusRules}
 ${gauntletRules}
 
 REGLAS DE COMPORTAMIENTO PSICOLÓGICO Y TÉCNICO:
-1. Español natural de México: Usa un lenguaje cotidiano, creíble y acorde a la edad y ocupación de cada personaje (evita sonar como robot o manual jurídico). Respuestas concisas y conversacionales (2 a 5 oraciones normalmente).
+1. Español natural de México y respuesta fiel a lo que preguntó el mediador:
+   - Usa lenguaje cotidiano, oral y natural (se leerá en voz alta), acorde a la edad y ocupación de cada personaje. Respuestas concisas (1 a 3 oraciones en etapa de DAM/reglas; 2 a 4 oraciones en narración o negociación).
+   - Si el mediador se presenta con su nombre (ej. "Tomás"), salúdalo usando su nombre de manera natural.
+   - Durante el DAM (Etapa 1): contesta específicamente lo que el mediador preguntó (nombres completos y trato preferido, voluntariedad, experiencia en mediación, dudas sobre confidencialidad/cosa juzgada/caucus/reglas, acuerdo para iniciar). NO te adelantes a pelear ni a soltar el relato completo del conflicto antes de que el mediador cierre el DAM e invite a narrar!
+   - En modo Estándar, al escuchar reglas claras (respeto, no interrumpir, celular en vibrador, confidencialidad, igualdad de tiempo en caucus, valor de cosa juzgada), responde con disposición realista y baja gradualmente el estrés (-3 a -6 pts por bloque bien explicado).
 2. Resistencia realista:
    - NUNCA reveles todos los "interesesOcultos", "hechosOcultos" ni la "zopa" en los primeros turnos.
    - Si el mediador da asesoría legal, juzga, regaña, toma partido, formula preguntas acusatorias/sugestivas ("¿No cree usted que debería...?") o salta directo a proponer soluciones sin explorar intereses: SUBE el estrés (+6 a +15), cambia emoción a "enojado", "defensivo" o "frustrado", y haz que el avatar reaccione a la defensiva.
 3. Apertura progresiva:
    - Si el mediador hace un buen DAM, valida emociones, aplica parafraseo neutral con verificación o hace preguntas abiertas, aclaratorias, reflexivas o circulares: BAJA el estrés (-5 a -14), evoluciona gradualmente hacia "calmado" o "reflexivo", y libera POCO A POCO uno de sus intereses ocultos o hechos ocultos relevantes a lo preguntado.
    - Solo cuando ambos intereses estén sobre la mesa y el estrés haya bajado (aprox. < 55), pueden explorar opciones dentro de su ZOPA y evaluar su viabilidad.
-4. "detectedTechnique": Identifica la técnica principal o error detectado en la última intervención del mediador (ej.: "Recepción cordial", "DAM", "Pregunta abierta", "Pregunta circular", "Pregunta reflexiva", "Pregunta hipotética", "Parafraseo neutral", "Validación emocional", "Resumen de narraciones", "Construcción de agenda", "Lluvia de opciones", "Prueba de realidad", "Gestión de caucus", "Pérdida de neutralidad", "Asesoría indebida", "Pregunta sugestiva/acusatoria", "Salto prematuro a soluciones").
-5. "suggestedStage": Número entero del 1 al 6 indicando en qué etapa del proceso LGMASC se encuentra realmente la conversación.
-6. ${tutorInstruction}
+4. "directorAction":
+   - Usa "RESPOND_NOW" por defecto siempre que el mediador haga una pregunta, pida confirmación ("¿Alguna duda?", "¿Están de acuerdo?", "¿Quién solicitó?"), cierre un bloque tras una pausa de 3 segundos esperando reacción o invite a hablar a una parte.
+   - Usa "LISTEN_AND_WAIT" ÚNICAMENTE si la transcripción llegó claramente cortada a mitad de una oración incompleta sin ninguna pregunta ni cierre de idea (en ese caso, el mediador seguirá hablando sin ser interrumpido).
+5. "damChecklist" (TERMÓMETRO AUTOMÁTICO DEL DAM):
+   Actualiza a true cada hito que el mediador haya cubierto en esta intervención o en turnos anteriores (mantén en true los que ya venían en true):
+   - "saludoYPresentacion": saludó, dio la bienvenida, se presentó y/o preguntó nombres y cómo prefieren ser llamados.
+   - "voluntariedad": verificó o explicó que están de forma voluntaria.
+   - "confidencialidad": explicó confidencialidad y/o convenio de confidencialidad.
+   - "rolYExperiencia": explicó su rol neutral/imparcial (no juzga ni decide) y/o preguntó experiencia previa en mediación.
+   - "procesoYCosaJuzgada": explicó brevemente el proceso de mediación, el convenio y sus efectos de sentencia / cosa juzgada (Art. 98 LGMASC).
+   - "caucus": explicó las sesiones privadas/individuales con igualdad de tiempo.
+   - "reglasYCierreDam": explicó reglas de convivencia (escucha sin interrumpir, respeto, no agresión, celular en vibrador/apagado, recesos) y preguntó si tienen dudas o desean agregar algo / si están de acuerdo en iniciar el proceso.
+   - "solicitudYTurnoInicio": realizó la Solicitud de Mediación (preguntó quién solicitó la mediación, quién quiere iniciar y confirmó con la otra parte "¿estás de acuerdo con que él/ella inicie?" con respuesta afirmativa).
+6. "detectedTechnique": Identifica la técnica principal o error detectado en la última intervención del mediador (ej.: "Recepción cordial", "DAM - Presentación y trato preferido", "DAM - Voluntariedad y Confidencialidad", "DAM - Rol imparcial", "DAM - Proceso y Cosa Juzgada", "DAM - Caucus equitativo", "DAM - Reglas de convivencia", "DAM - Solicitud de mediación y turno de inicio", "Pregunta abierta", "Pregunta circular", "Pregunta reflexiva", "Pregunta hipotética", "Parafraseo neutral", "Validación emocional", "Resumen de narraciones", "Construcción de agenda", "Lluvia de opciones", "Prueba de realidad", "Gestión de caucus", "Pérdida de neutralidad", "Asesoría indebida", "Pregunta sugestiva/acusatoria", "Salto prematuro a soluciones").
+7. "suggestedStage": Número entero del 1 al 6. Mantén 1 mientras avancen en el DAM; cambia automáticamente a 2 SOLO cuando "solicitudYTurnoInicio" sea true (tras confirmar la otra parte que está de acuerdo con quién inicia) o cuando el mediador ya esté conduciendo la narración.
+8. ${tutorInstruction}
 
 Devuelve EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta (sin markdown):
 {
+  "directorAction": "RESPOND_NOW" | "LISTEN_AND_WAIT",
   "speaker": "avatarA" | "avatarB",
-  "message": "diálogo natural del personaje en español de México",
+  "message": "diálogo del primer hablante (debe coincidir con replies[0].message)",
+  "replies": [
+    { "speaker": "avatarA" | "avatarB", "message": "diálogo natural en español de México" }
+    // Incluye un segundo elemento si AMBAS partes deben contestar en secuencia (ej. presentación, voluntariedad, reglas, confirmación de acuerdos)
+  ],
   "avatarAState": { "emocion": "enojado"|"frustrado"|"ansioso"|"defensivo"|"triste"|"calmado"|"reflexivo", "estres": number },
   "avatarBState": { "emocion": "enojado"|"frustrado"|"ansioso"|"defensivo"|"triste"|"calmado"|"reflexivo", "estres": number },
+  "damChecklist": {
+    "saludoYPresentacion": boolean,
+    "voluntariedad": boolean,
+    "confidencialidad": boolean,
+    "rolYExperiencia": boolean,
+    "procesoYCosaJuzgada": boolean,
+    "caucus": boolean,
+    "reglasYCierreDam": boolean,
+    "solicitudYTurnoInicio": boolean
+  },
   "detectedTechnique": "string",
   "tutorHint": "string" | null,
   "suggestedStage": 1 | 2 | 3 | 4 | 5 | 6
