@@ -11,10 +11,12 @@ import {
   buildEvaluatorSystemPrompt,
   buildEvaluatorUserPayload,
 } from "@/lib/prompts";
+import { formatRagContextForPrompt, retrieveRagContext } from "@/lib/rag";
 import {
   calculateRubricScore,
   sanitizeRubricCriteria,
 } from "@/lib/rubric";
+import { requireApiAuth } from "@/lib/supabase/server";
 import {
   EvaluateRequestSchema,
   EvaluationResponseSchema,
@@ -25,17 +27,31 @@ export const maxDuration = 120;
 
 export async function POST(request: Request) {
   try {
+    const authResult = await requireApiAuth();
+    if (authResult instanceof NextResponse) return authResult;
+
     const body: unknown = await request.json();
     const payload = EvaluateRequestSchema.parse(body);
 
     const ai = getGeminiClient();
 
+    const ragChunks = await retrieveRagContext({
+      query: `${payload.mediationCase.titulo} ${payload.mediationCase.materia} rúbrica evaluación DAM narración acuerdos convenio`,
+      stage: 0,
+      matchCount: 6,
+      minSimilarity: 0.36,
+    });
+    const ragContext = formatRagContextForPrompt(ragChunks);
+
     const response = await generateContentWithFallback({
       ai,
       models: PRO_MODEL_CANDIDATES,
       contents: buildEvaluatorUserPayload(payload),
+      poolKey: "evaluate",
+      timeoutMs: 60000,
+      lowLatency: false,
       config: {
-        systemInstruction: buildEvaluatorSystemPrompt(),
+        systemInstruction: buildEvaluatorSystemPrompt(ragContext),
         responseMimeType: "application/json",
         temperature: 0.2,
       },

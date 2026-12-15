@@ -68,18 +68,48 @@ export function describeSpeechError(errorCode: string): string {
   }
 }
 
+let cachedVoices: SpeechSynthesisVoice[] = [];
+let voicesListenerRegistered = false;
+
+function ensureVoicesLoaded(): void {
+  if (!isTTSSupported()) return;
+  cachedVoices = window.speechSynthesis.getVoices();
+  if (!voicesListenerRegistered && typeof window.speechSynthesis.addEventListener === "function") {
+    voicesListenerRegistered = true;
+    window.speechSynthesis.addEventListener("voiceschanged", () => {
+      if (isTTSSupported()) {
+        cachedVoices = window.speechSynthesis.getVoices();
+      }
+    });
+  }
+}
+
 function getSpanishVoices(): SpeechSynthesisVoice[] {
   if (!isTTSSupported()) return [];
-  const allVoices = window.speechSynthesis.getVoices();
-  const mxVoices = allVoices.filter((v) =>
-    v.lang.toLowerCase().startsWith("es-mx")
+  ensureVoicesLoaded();
+  const allVoices =
+    cachedVoices.length > 0 ? cachedVoices : window.speechSynthesis.getVoices();
+
+  const mxLocal = allVoices.filter(
+    (v) => v.localService && v.lang.toLowerCase().startsWith("es-mx")
   );
-  const esVoices = allVoices.filter(
+  const esLocal = allVoices.filter(
     (v) =>
+      v.localService &&
       v.lang.toLowerCase().startsWith("es") &&
       !v.lang.toLowerCase().startsWith("es-mx")
   );
-  return [...mxVoices, ...esVoices];
+  const mxRemote = allVoices.filter(
+    (v) => !v.localService && v.lang.toLowerCase().startsWith("es-mx")
+  );
+  const esRemote = allVoices.filter(
+    (v) =>
+      !v.localService &&
+      v.lang.toLowerCase().startsWith("es") &&
+      !v.lang.toLowerCase().startsWith("es-mx")
+  );
+
+  return [...mxLocal, ...esLocal, ...mxRemote, ...esRemote];
 }
 
 function matchesGenderHint(voiceName: string, gender: Gender): boolean {
@@ -153,13 +183,30 @@ export function pickAvatarVoice(
 
 let activeQueueToken = 0;
 let activePauseTimer: number | null = null;
+let activeWatchdogTimer: number | null = null;
+let activeResumeTimer: number | null = null;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
 
-export function stopSpeaking(): void {
-  activeQueueToken += 1;
-  if (activePauseTimer !== null && typeof window !== "undefined") {
+function clearSpeechTimers(): void {
+  if (typeof window === "undefined") return;
+  if (activePauseTimer !== null) {
     window.clearTimeout(activePauseTimer);
     activePauseTimer = null;
   }
+  if (activeWatchdogTimer !== null) {
+    window.clearTimeout(activeWatchdogTimer);
+    activeWatchdogTimer = null;
+  }
+  if (activeResumeTimer !== null) {
+    window.clearInterval(activeResumeTimer);
+    activeResumeTimer = null;
+  }
+}
+
+export function stopSpeaking(): void {
+  activeQueueToken += 1;
+  clearSpeechTimers();
+  activeUtterance = null;
   if (isTTSSupported()) {
     window.speechSynthesis.cancel();
   }
@@ -199,6 +246,8 @@ export function speakAvatarQueue(
   const speakIndex = (idx: number) => {
     if (token !== activeQueueToken) return;
     if (idx >= items.length) {
+      activeUtterance = null;
+      clearSpeechTimers();
       callbacks?.onComplete?.();
       return;
     }
@@ -218,13 +267,24 @@ export function speakAvatarQueue(
     utterance.pitch = pitch;
     utterance.rate = rate;
 
-    utterance.onstart = () => {
-      if (token !== activeQueueToken) return;
+    // Keep live reference to avoid Chrome/Edge GC dropping onend/onerror callbacks
+    activeUtterance = utterance;
+
+    let started = false;
+    let settled = false;
+
+    const notifyStart = () => {
+      if (token !== activeQueueToken || started) return;
+      started = true;
       callbacks?.onRoleStart?.(current.role);
     };
 
     const advance = () => {
-      if (token !== activeQueueToken) return;
+      if (settled || token !== activeQueueToken) return;
+      settled = true;
+      clearSpeechTimers();
+      activeUtterance = null;
+
       if (idx + 1 < items.length) {
         activePauseTimer = window.setTimeout(() => {
           activePauseTimer = null;
@@ -235,10 +295,42 @@ export function speakAvatarQueue(
       }
     };
 
+    utterance.onstart = notifyStart;
     utterance.onend = advance;
     utterance.onerror = advance;
 
-    window.speechSynthesis.speak(utterance);
+    // Watchdog: recover automatically if Windows/Chrome speechSynthesis stalls silently
+    const watchdogMs = Math.max(
+      8000,
+      Math.min(45000, current.text.length * 115 + 5000)
+    );
+    activeWatchdogTimer = window.setTimeout(() => {
+      if (token !== activeQueueToken || settled) return;
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+      advance();
+    }, watchdogMs);
+
+    // Chrome/Edge keep-alive for utterances that pause silently after ~14s
+    activeResumeTimer = window.setInterval(() => {
+      if (token !== activeQueueToken || settled) return;
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+    }, 4000);
+
+    try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      notifyStart();
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      advance();
+    }
   };
 
   speakIndex(0);

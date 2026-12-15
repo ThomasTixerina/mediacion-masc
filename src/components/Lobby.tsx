@@ -1,26 +1,31 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
   Award,
   BarChart3,
   BookOpen,
+  Brain,
   Clock,
   Flame,
   GraduationCap,
   History,
   KeyRound,
   Loader2,
+  LogOut,
   Play,
   PlusCircle,
   Scale,
   ShieldCheck,
   Sparkles,
   Trash2,
+  UserCheck,
   Users,
 } from "lucide-react";
+import KnowledgeDrawer from "@/components/KnowledgeDrawer";
 import { calculateRubricScore } from "@/lib/rubric";
 import type {
   Difficulty,
@@ -35,11 +40,15 @@ interface LobbyProps {
   pastSessions: MediationSessionRecord[];
   activeSession: MediationSessionRecord | null;
   hasApiKey: boolean | null;
+  hasSupabaseConfig?: boolean | null;
+  userEmail?: string | null;
+  onSignOut?: () => void;
   onStartSimulation: (params: {
     mediationCase: MediationCase;
     difficulty: Difficulty;
     durationMinutes: 20 | 40 | 60;
     tutorMode: boolean;
+    initialStage?: 1 | 2;
   }) => void;
   onResumeActiveSession: () => void;
   onDiscardActiveSession: () => void;
@@ -66,6 +75,9 @@ export default function Lobby({
   pastSessions,
   activeSession,
   hasApiKey,
+  hasSupabaseConfig,
+  userEmail,
+  onSignOut,
   onStartSimulation,
   onResumeActiveSession,
   onDiscardActiveSession,
@@ -77,11 +89,13 @@ export default function Lobby({
   const [difficulty, setDifficulty] = useState<Difficulty>("estandar");
   const [durationMinutes, setDurationMinutes] = useState<20 | 40 | 60>(40);
   const [tutorMode, setTutorMode] = useState<boolean>(true);
+  const [initialStage, setInitialStage] = useState<1 | 2>(1);
 
   const [rawCaseText, setRawCaseText] = useState("");
   const [customMateria, setCustomMateria] = useState<Materia>("Civil");
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [showKnowledgeDrawer, setShowKnowledgeDrawer] = useState(false);
 
   const allCases = [...customCases, ...preloadedCases];
   const evaluatedCount = pastSessions.filter((s) => Boolean(s.evaluation)).length;
@@ -124,6 +138,7 @@ export default function Lobby({
         difficulty,
         durationMinutes,
         tutorMode,
+        initialStage,
       });
     } catch {
       setGenError(
@@ -172,15 +187,51 @@ export default function Lobby({
                   <div className="text-[11px] text-slate-300">Aprobación</div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onOpenHistory}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-600/20 px-4 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-600/35"
-              >
-                <BarChart3 className="h-4 w-4" />
-                Historial y Avances ({evaluatedCount})
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {userEmail && (
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs text-slate-200">
+                    <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+                    <span className="max-w-[180px] truncate">{userEmail}</span>
+                    {onSignOut && (
+                      <button
+                        type="button"
+                        onClick={onSignOut}
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-slate-600"
+                      >
+                        <LogOut className="h-3 w-3" />
+                        Salir
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!userEmail && hasSupabaseConfig === false && (
+                  <Link
+                    href="/login"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 hover:text-white"
+                    title="Supabase Auth listo · configura NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY en .env.local para activar el login"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                    Supabase Auth: pendiente
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowKnowledgeDrawer(true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-600/20 px-4 py-2 text-xs font-bold text-indigo-100 transition hover:bg-indigo-600/35"
+                >
+                  <Brain className="h-4 w-4 text-indigo-300" />
+                  Base RAG y Aprendizajes
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenHistory}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-600/20 px-4 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-600/35"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                  Historial y Avances ({evaluatedCount})
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -379,6 +430,44 @@ export default function Lobby({
               </div>
             </div>
           </div>
+
+          {/* Starting Stage Selector */}
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+            <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
+              <div>
+                <span className="block text-[11px] font-bold tracking-wide text-slate-600 uppercase">
+                  Punto de Inicio de la Práctica
+                </span>
+                <p className="text-[11px] text-slate-500">
+                  Inicia desde el Discurso de Apertura completo o entra directo a entrenar la Etapa 2 (Narración · Pasos 0 a 6).
+                </p>
+              </div>
+              <div className="grid shrink-0 grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInitialStage(1)}
+                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    initialStage === 1
+                      ? "border-slate-900 bg-slate-900 text-white shadow-xs"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  1. Desde DAM (Completa)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInitialStage(2)}
+                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    initialStage === 2
+                      ? "border-emerald-700 bg-emerald-600 text-white shadow-xs"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-emerald-50"
+                  }`}
+                >
+                  2. Directo a Narración
+                </button>
+              </div>
+            </div>
+          </div>
         </section>
 
         {/* Cases Grid */}
@@ -459,12 +548,15 @@ export default function Lobby({
                       difficulty,
                       durationMinutes,
                       tutorMode,
+                      initialStage,
                     })
                   }
                   className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  Entrar a Sala de Mediación
+                  {initialStage === 2
+                    ? "Entrar directo a Etapa 2 (Narración)"
+                    : "Entrar a Sala de Mediación"}
                 </button>
               </article>
             ))}
@@ -627,6 +719,11 @@ export default function Lobby({
           </section>
         </div>
       </main>
+
+      <KnowledgeDrawer
+        open={showKnowledgeDrawer}
+        onClose={() => setShowKnowledgeDrawer(false)}
+      />
     </div>
   );
 }

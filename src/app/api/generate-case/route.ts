@@ -8,6 +8,7 @@ import {
   parseModelJson,
 } from "@/lib/gemini";
 import { buildCaseGeneratorSystemPrompt } from "@/lib/prompts";
+import { requireApiAuth } from "@/lib/supabase/server";
 import {
   GenerateCaseRequestSchema,
   GeneratedCaseSchema,
@@ -17,6 +18,9 @@ export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
+    const authResult = await requireApiAuth();
+    if (authResult instanceof NextResponse) return authResult;
+
     const body: unknown = await request.json();
     const { rawCaseText, materia, difficulty } =
       GenerateCaseRequestSchema.parse(body);

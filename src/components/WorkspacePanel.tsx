@@ -6,6 +6,7 @@ import {
   ArrowDownUp,
   BookOpen,
   CheckCircle2,
+  Circle,
   ClipboardList,
   FileSignature,
   HelpCircle,
@@ -14,9 +15,11 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { getDamProgress, normalizeDamChecklist } from "@/lib/damStructure";
 import type {
   AgendaItem,
   ConvenioState,
+  DamChecklist,
   MediationCase,
   OptionMatrixRow,
   RotafolioState,
@@ -26,22 +29,14 @@ interface WorkspacePanelProps {
   mediationCase: MediationCase;
   rotafolio: RotafolioState;
   convenio: ConvenioState;
+  damChecklist?: DamChecklist;
+  tutorMode?: boolean;
   onUpdateRotafolio: (next: RotafolioState) => void;
   onUpdateConvenio: (next: ConvenioState) => void;
   onInsertPromptSuggestion?: (text: string) => void;
 }
 
 type TabKey = "ficha" | "rotafolio" | "convenio";
-
-const DAM_CHECKLIST = [
-  "Bienvenida cordial y verificación de nombres",
-  "Rol de la Persona Facilitadora (imparcial y neutral, no decide ni asesora)",
-  "Voluntariedad y flexibilidad del procedimiento",
-  "Confidencialidad (incluye sesiones privadas / caucus)",
-  "Reglas de respeto, turnos de palabra y escucha activa",
-  "Uso de rotafolio y posibilidad de sesiones privadas (caucus)",
-  "Efectos jurídicos del convenio: cosa juzgada (Art. 98 LGMASC)",
-];
 
 const QUESTION_GUIDES = [
   {
@@ -86,10 +81,14 @@ export default function WorkspacePanel({
   mediationCase,
   rotafolio,
   convenio,
+  damChecklist,
+  tutorMode = true,
   onUpdateRotafolio,
   onUpdateConvenio,
   onInsertPromptSuggestion,
 }: WorkspacePanelProps) {
+  const damProgress = getDamProgress(normalizeDamChecklist(damChecklist));
+  const [showDamExamples, setShowDamExamples] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("ficha");
   const [newTema, setNewTema] = useState("");
   const [newComplejidad, setNewComplejidad] =
@@ -310,20 +309,108 @@ export default function WorkspacePanel({
               </p>
             </div>
 
-            {/* Guía Rápida DAM */}
+            {/* Guía Oficial DAM (1.1 a 1.7) */}
             <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-                <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                Guía rápida: Discurso de Apertura (DAM)
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-900">
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                  Guía Oficial DAM (1.1 – 1.7)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {tutorMode && (
+                    <button
+                      type="button"
+                      onClick={() => setShowDamExamples((v) => !v)}
+                      className="rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      {showDamExamples ? "Ocultar ejemplos" : "Ver ejemplos"}
+                    </button>
+                  )}
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    {damProgress.completedSubitems}/{damProgress.totalSubitems} ({damProgress.pct}%)
+                  </span>
+                </div>
               </div>
-              <ul className="space-y-1.5 text-xs text-slate-700">
-                {DAM_CHECKLIST.map((item) => (
-                  <li key={item} className="flex items-start gap-1.5">
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span>{item}</span>
-                  </li>
+              <div className="space-y-2.5">
+                {damProgress.sections.map((sec) => (
+                  <div
+                    key={sec.code}
+                    className="rounded-md border border-emerald-200/80 bg-white/90 p-2.5"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-900">
+                      <span>
+                        {sec.code} {sec.title}
+                      </span>
+                      <span
+                        className={
+                          sec.isComplete
+                            ? "text-emerald-700"
+                            : sec.doneCount > 0
+                              ? "text-amber-600"
+                              : "text-slate-400"
+                        }
+                      >
+                        {sec.doneCount}/{sec.totalCount}
+                      </span>
+                    </div>
+                    {tutorMode && showDamExamples && sec.introExample && (
+                      <div className="mb-1.5 flex items-start justify-between gap-2 rounded bg-emerald-50/80 px-2 py-1 text-[10px] italic text-emerald-900">
+                        <span>&ldquo;{sec.introExample}&rdquo;</span>
+                        {onInsertPromptSuggestion && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onInsertPromptSuggestion(sec.introExample!)
+                            }
+                            className="shrink-0 font-sans font-bold text-emerald-700 not-italic hover:underline"
+                          >
+                            Usar
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <ul className="space-y-1.5 text-[11px] text-slate-700">
+                      {sec.items.map((item) => (
+                        <li key={item.key} className="space-y-1">
+                          <div
+                            className={`flex items-start gap-1.5 ${
+                              item.done ? "text-emerald-900" : "text-slate-600"
+                            }`}
+                          >
+                            {item.done ? (
+                              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            ) : (
+                              <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300" />
+                            )}
+                            <span>
+                              <strong className="font-semibold">
+                                {item.code}
+                              </strong>{" "}
+                              {item.label}
+                            </span>
+                          </div>
+                          {tutorMode && showDamExamples && (
+                            <div className="ml-5 flex items-start justify-between gap-2 rounded bg-slate-50 px-2 py-1 text-[10px] italic text-slate-600">
+                              <span>&ldquo;{item.example}&rdquo;</span>
+                              {onInsertPromptSuggestion && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onInsertPromptSuggestion(item.example)
+                                  }
+                                  className="shrink-0 font-sans font-bold text-emerald-700 not-italic hover:underline"
+                                >
+                                  Usar
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
 
             {/* Guía de Preguntas */}

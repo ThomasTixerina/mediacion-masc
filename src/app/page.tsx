@@ -6,6 +6,9 @@ import HistoryView from "@/components/HistoryView";
 import Lobby from "@/components/Lobby";
 import MediationRoom from "@/components/MediationRoom";
 import { PRELOADED_CASES } from "@/lib/cases";
+import { normalizeDamChecklist } from "@/lib/damStructure";
+import { createClient } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   clearAllSessionRecords,
   createEmptyConvenio,
@@ -20,7 +23,9 @@ import {
   saveSessionRecord,
 } from "@/lib/storage";
 import {
+  COMPLETED_DAM_BEFORE_TURN_CHECKLIST,
   DEFAULT_DAM_CHECKLIST,
+  DEFAULT_NARRATION_CHECKLIST,
   type AvatarState,
   type CaucusTarget,
   type ChatMessage,
@@ -30,6 +35,7 @@ import {
   type EvaluationReportData,
   type MediationCase,
   type MediationSessionRecord,
+  type NarrationChecklist,
   type RotafolioState,
   type RubricNumericScore,
 } from "@/types/mediation";
@@ -41,8 +47,26 @@ function buildFreshSession(params: {
   difficulty: Difficulty;
   durationMinutes: 20 | 40 | 60;
   tutorMode: boolean;
+  initialStage?: 1 | 2;
 }): MediationSessionRecord {
   const now = new Date().toISOString();
+  const startStage = params.initialStage ?? 1;
+  const initialMessages: ChatMessage[] =
+    startStage === 2
+      ? [
+          {
+            id: `msg-sys-init-${Date.now()}`,
+            sender: "system",
+            content:
+              "Práctica enfocada en Etapa 2: Narración (Pasos 0 a 6). El Discurso de Apertura previo se da por cubierto; ambas partes están listas para confirmar confidencialidad/arranque y acordar quién inicia.",
+            timestamp: now,
+            recipient: "both",
+            isCaucus: false,
+            caucusTarget: null,
+          },
+        ]
+      : [];
+
   return {
     id: `session-${Date.now()}`,
     createdAt: now,
@@ -51,10 +75,14 @@ function buildFreshSession(params: {
     difficulty: params.difficulty,
     durationMinutes: params.durationMinutes,
     elapsedSeconds: 0,
-    currentStage: 1,
+    currentStage: startStage,
     tutorMode: params.tutorMode,
     solicitante: Math.random() < 0.5 ? "avatarA" : "avatarB",
-    damChecklist: { ...DEFAULT_DAM_CHECKLIST },
+    damChecklist:
+      startStage === 2
+        ? { ...COMPLETED_DAM_BEFORE_TURN_CHECKLIST }
+        : { ...DEFAULT_DAM_CHECKLIST },
+    narrationChecklist: { ...DEFAULT_NARRATION_CHECKLIST },
     avatarAState: {
       emocion: params.mediationCase.avatarA.emocionInicial,
       estres: params.mediationCase.avatarA.estresInicial,
@@ -63,7 +91,7 @@ function buildFreshSession(params: {
       emocion: params.mediationCase.avatarB.emocionInicial,
       estres: params.mediationCase.avatarB.estresInicial,
     },
-    messages: [],
+    messages: initialMessages,
     rotafolio: createEmptyRotafolio(),
     convenio: createEmptyConvenio(),
     evaluation: null,
@@ -73,6 +101,8 @@ function buildFreshSession(params: {
 export default function HomePage() {
   const [view, setView] = useState<AppView>("lobby");
   const [hasApiKey, setHasApiKey] = useState<boolean | null>(null);
+  const [hasSupabaseConfig, setHasSupabaseConfig] = useState<boolean | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
 
   const [customCases, setCustomCases] = useState<MediationCase[]>([]);
   const [pastSessions, setPastSessions] = useState<MediationSessionRecord[]>([]);
@@ -95,15 +125,56 @@ export default function HomePage() {
     const savedActive = loadActiveSession();
     // Only restore unfinished sessions as active; evaluated sessions live exclusively in History
     if (savedActive && !savedActive.evaluation) {
-      setActiveSession(savedActive);
+      setActiveSession({
+        ...savedActive,
+        damChecklist: normalizeDamChecklist(savedActive.damChecklist),
+      });
     } else if (savedActive?.evaluation) {
       saveActiveSession(null);
     }
 
     fetch("/api/health")
       .then((r) => r.json())
-      .then((data) => setHasApiKey(Boolean(data?.hasApiKey)))
-      .catch(() => setHasApiKey(null));
+      .then((data) => {
+        setHasApiKey(Boolean(data?.hasApiKey));
+        setHasSupabaseConfig(
+          typeof data?.hasSupabaseConfig === "boolean"
+            ? data.hasSupabaseConfig
+            : isSupabaseConfigured()
+        );
+      })
+      .catch(() => {
+        setHasApiKey(null);
+        setHasSupabaseConfig(isSupabaseConfigured());
+      });
+
+    if (!isSupabaseConfigured()) return;
+
+    const supabase = createClient();
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        setUserEmail(data.user?.email ?? null);
+      })
+      .catch(() => setUserEmail(null));
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserEmail(session?.user?.email ?? null);
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    if (!isSupabaseConfigured()) return;
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    setUserEmail(null);
+    window.location.href = "/login";
   }, []);
 
   const persistActiveSession = useCallback(
@@ -127,6 +198,7 @@ export default function HomePage() {
       difficulty: Difficulty;
       durationMinutes: 20 | 40 | 60;
       tutorMode: boolean;
+      initialStage?: 1 | 2;
     }) => {
       const fresh = buildFreshSession(params);
       setActiveSession(fresh);
@@ -178,6 +250,7 @@ export default function HomePage() {
       avatarBState: AvatarState;
       suggestedStage: number;
       damChecklist?: DamChecklist;
+      narrationChecklist?: NarrationChecklist;
     }) => {
       persistActiveSession((prev) => ({
         ...prev,
@@ -190,6 +263,10 @@ export default function HomePage() {
         avatarBState: params.avatarBState,
         damChecklist:
           params.damChecklist ?? prev.damChecklist ?? DEFAULT_DAM_CHECKLIST,
+        narrationChecklist:
+          params.narrationChecklist ??
+          prev.narrationChecklist ??
+          DEFAULT_NARRATION_CHECKLIST,
         currentStage: Math.max(prev.currentStage, params.suggestedStage),
       }));
     },
@@ -393,7 +470,10 @@ export default function HomePage() {
           currentStage={activeSession.currentStage}
           tutorMode={activeSession.tutorMode}
           solicitante={activeSession.solicitante}
-          damChecklist={activeSession.damChecklist ?? DEFAULT_DAM_CHECKLIST}
+          damChecklist={normalizeDamChecklist(activeSession.damChecklist)}
+          narrationChecklist={
+            activeSession.narrationChecklist ?? DEFAULT_NARRATION_CHECKLIST
+          }
           avatarAState={activeSession.avatarAState}
           avatarBState={activeSession.avatarBState}
           messages={activeSession.messages}
@@ -423,6 +503,9 @@ export default function HomePage() {
       pastSessions={pastSessions}
       activeSession={activeSession}
       hasApiKey={hasApiKey}
+      hasSupabaseConfig={hasSupabaseConfig}
+      userEmail={userEmail}
+      onSignOut={handleSignOut}
       onStartSimulation={handleStartSimulation}
       onResumeActiveSession={() => setView("room")}
       onDiscardActiveSession={handleDiscardActiveSession}

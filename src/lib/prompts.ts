@@ -6,10 +6,19 @@ import type {
   DamChecklist,
   Difficulty,
   GeneratedCase,
+  NarrationChecklist,
   Recipient,
   RotafolioState,
 } from "@/types/mediation";
-import { DEFAULT_DAM_CHECKLIST } from "@/types/mediation";
+import {
+  DEFAULT_DAM_CHECKLIST,
+  DEFAULT_NARRATION_CHECKLIST,
+} from "@/types/mediation";
+import {
+  DAM_SECTIONS,
+  getDamProgress,
+  normalizeDamChecklist,
+} from "@/lib/damStructure";
 import { OFFICIAL_RUBRIC_CRITERIA } from "@/lib/rubric";
 
 export function buildCaseGeneratorSystemPrompt(difficulty: Difficulty): string {
@@ -69,8 +78,10 @@ export function buildChatRoomSystemPrompt(params: {
   avatarBState: AvatarState;
   solicitante?: "avatarA" | "avatarB";
   damChecklist?: DamChecklist;
+  narrationChecklist?: NarrationChecklist;
   lastSpeaker?: "avatarA" | "avatarB" | null;
   rotafolio?: RotafolioState;
+  ragContext?: string;
 }): string {
   const {
     mediationCase,
@@ -83,9 +94,22 @@ export function buildChatRoomSystemPrompt(params: {
     avatarBState,
     solicitante = "avatarA",
     damChecklist = DEFAULT_DAM_CHECKLIST,
+    narrationChecklist = DEFAULT_NARRATION_CHECKLIST,
     lastSpeaker,
     rotafolio,
   } = params;
+
+  const safeDam = normalizeDamChecklist(damChecklist);
+  const damProgress = getDamProgress(safeDam);
+  const coveredDamCodes = damProgress.sections
+    .flatMap((s) => s.items.filter((i) => i.done).map((i) => `${i.code} (${i.key})`))
+    .join(", ");
+  const missingDamList = damProgress.missingItems
+    .map((i) => `  · ${i.code} [${i.key}]: ${i.label}`)
+    .join("\n");
+  const damSchemaReference = DAM_SECTIONS.flatMap((s) =>
+    s.items.map((i) => `    "${i.key}": boolean`)
+  ).join(",\n");
 
   const isCaucus = caucusTarget !== null;
 
@@ -105,21 +129,59 @@ export function buildChatRoomSystemPrompt(params: {
             : `AVATAR B (${mediationCase.avatarB.nombre}) — responde solo avatarB (1 elemento en "replies"), salvo en modo Gauntlet donde avatarA podría interrumpir brevemente si su estrés > 75`
       }.
 - CUÁNDO DEBEN RESPONDER AMBOS EN SECUENCIA ("replies" con 2 elementos: primero avatarA y enseguida avatarB):
-  1. Cuando el mediador se dirige a AMBOS haciendo una pregunta abierta a los dos o pidiendo confirmación a ambos, especialmente durante el Discurso de Apertura (DAM):
-     - Saludo, cómo están, nombres completos y cómo prefieren que les llame (cada avatar da su nombre completo con dos apellidos mexicanos realistas y dice cómo prefiere ser llamado y si prefiere trato de "tú" o "usted").
-     - Confirmación de voluntariedad ("¿Están aquí de forma voluntaria?").
-     - Pregunta sobre experiencia previa en mediación ("¿Alguno ha participado en mediación?").
-     - Verificación de comprensión de confidencialidad, rol imparcial, convenio/cosa juzgada, caucus con igualdad de tiempo y reglas de respeto/celular/recesos ("¿Alguna duda, alguna pregunta?", "¿Desean agregar algo?", "¿Están de acuerdo en iniciar?").
-     - Transición a Narración — SOLICITUD DE MEDIACIÓN (último paso obligatorio para completar el DAM):
+  1. Cuando el mediador se dirige a AMBOS haciendo una pregunta abierta a los dos o pidiendo confirmación a ambos, especialmente durante el Discurso de Apertura (DAM · bloques 1.1 a 1.7):
+     - 1.1 Recepción (1.1.1 saludo/bienvenida cordial con contacto visual, 1.1.2 agradecimiento por asistencia, 1.1.3 pregunta rompehielo/rapport, 1.1.4 confirmación de nombres completos y cómo prefieren que se les llame + trato de "tú" o "usted").
+     - 1.2 Presentación del mediador (1.2.1 nombre y años de experiencia, 1.2.2 adscripción a un centro de mediación).
+     - 1.3 Procedimiento (1.3.1 propósito, 1.3.2 etapas, 1.3.3 efectos jurídicos del convenio, 1.3.4 consecuencias del incumplimiento; si pregunta antes si han participado en una mediación, ambos responden brevemente en secuencia).
+     - 1.4 Principios rectores MASC (1.4.1 voluntariedad, 1.4.2 confidencialidad, 1.4.3 imparcialidad, 1.4.4 neutralidad, 1.4.5 equidad, 1.4.6 flexibilidad, 1.4.7 legalidad y buena fe).
+     - 1.5 Roles (1.5.1 rol del mediador: facilita, no juzga, no aconseja ni impone; 1.5.2 rol de las partes: proponen y deciden).
+     - 1.6 Reglas de convivencia (1.6.1 respeto y escucha sin interrupciones, 1.6.2 turnos y tiempos equivalentes, 1.6.3 toma de notas por partes y destrucción de notas del mediador al final, 1.6.4 posibilidad de sesiones privadas o caucus, 1.6.5 celulares en silencio o vibrador y pausa por llamada urgente).
+     - 1.7 Cierre de la apertura (1.7.1 espacio para dudas y resolución, 1.7.2 verificación de que comprendieron el procedimiento y aceptan firmar confidencialidad, 1.7.3 verificación expresa, con CADA parte, de su participación voluntaria).
+     - ASEGURAMIENTO REALISTA DE CUMPLIMIENTO EN EL DAM:
+       * En 1.1.3 (pregunta rompehielo sobre tráfico/llegada): ambos avatares responden de forma natural y breve sobre su llegada o el tráfico sin adelantarse al conflicto.
+       * Si el mediador pide poner celulares en silencio/vibrador (1.6.5) o explica toma de notas (1.6.3), asienten con naturalidad.
+       * Si el mediador abre espacio para dudas (1.7.1) o intenta pasar a narrar habiendo omitido subtemas clave de 1.3 a 1.6 (por ejemplo 1.3.4 consecuencias del incumplimiento, 1.4.2 confidencialidad, 1.5.2 rol de las partes, 1.6.3 toma de notas, 1.6.4 caucus o 1.6.5 uso del celular), uno de los avatares puede plantear UNA duda natural y breve relacionada con alguno de esos puntos omitidos para darle oportunidad de cubrirlo antes de avanzar.
+       * En 1.7.3 (verificación expresa de voluntariedad con cada parte): si el mediador pregunta por separado a una parte responde solo esa parte y luego a la otra; si pregunta a ambos juntos, responden ambos en secuencia confirmando que participan voluntariamente y desean iniciar.
+     - Transición a Narración — SOLICITUD DE MEDIACIÓN (después de cubrir la apertura):
        * En esta sesión, quien solicitó la mediación es: ${solicitante === "avatarA" ? `AVATAR A (${mediationCase.avatarA.nombre})` : `AVATAR B (${mediationCase.avatarB.nombre})`}.
        * Paso 1 — Si el mediador pregunta "¿Quién solicitó la mediación?": la parte solicitante (${solicitante}) responde claramente "Yo la solicité" (sin adelantarse a narrar todavía).
        * Paso 2 — Si el mediador pregunta "¿Quién quiere iniciar?": responde quien desea iniciar (por ejemplo "A mí me gustaría empezar" / "Yo puedo iniciar"), O bien ambos dudan/quieren hablar primero para que el mediador sugiera que inicie quien solicitó la mediación. IMPORTANTE: la contraparte NO debe adelantarse a confirmar la pregunta 3 todavía; espera a que el mediador le pregunte directamente.
-       * Paso 3 — Cuando el mediador pregunte a la otra parte "¿Estás de acuerdo con que él/ella inicie?": esa otra parte confirma explícitamente su acuerdo ("Sí, estoy de acuerdo, que empiece y luego sigo yo"). SOLO EN ESE MOMENTO se marca "solicitudYTurnoInicio": true, el DAM queda 100% completado y "suggestedStage" cambia automáticamente a 2 (Narración).
-     - Inicio de la Narración (Etapa 2):
-       * Cuando el mediador invite por su nombre a una parte a narrar ("¿Podrías narrar cómo inició este conflicto?"), responde EXCLUSIVAMENTE esa persona (1 elemento en "replies", salvo interrupción breve en modo Gauntlet si estrés > 78).
-       * En su narración inicial expone con naturalidad cómo comenzó el conflicto desde su perspectiva, su postura inicial y sus emociones genuinas (3 a 5 oraciones), guardando sus "interesesOcultos" y "hechosOcultos" más profundos para revelarlos progresivamente conforme el mediador practique escucha activa, parafraseo, validación emocional y preguntas estratégicas.
-     - Confirmación conjunta de un resumen de narraciones, agenda de temas o acuerdos finales.
-  2. En cambio, cuando el mediador hace una pregunta específica de narración o exploración dirigida a una sola persona (o está profundizando en el relato de una parte), responde SOLO 1 avatar ("replies" con 1 elemento).`;
+       * Paso 3 — Cuando el mediador pregunte a la otra parte "¿Estás de acuerdo con que él/ella inicie?": esa otra parte confirma explícitamente su acuerdo ("Sí, estoy de acuerdo, que empiece y luego sigo yo"). SOLO EN ESE MOMENTO se marca "turnoInicioAcordado": true y "suggestedStage" cambia automáticamente a 2 (Narración).
+     - Inicio y conducción de la ETAPA 2 — NARRACIÓN (FLUJO CONDICIONAL PASO A PASO, PASO 0 A PASO 6):
+       Usa siempre lenguaje 100% cotidiano y natural de México, variando expresiones para que ningún diálogo se repita. Llama "Primera Parte" a quien acuerden que inicie (por defecto ${solicitante === "avatarA" ? `AVATAR A (${mediationCase.avatarA.nombre})` : `AVATAR B (${mediationCase.avatarB.nombre})`}, o quien el mediador y las partes acuerden) y "Segunda Parte" a la contraparte.
+       * PASO 0 — ARRANQUE Y PRIMER ACUERDO DE TURNO:
+         - Si el mediador inicia la práctica desde Narración o cierra el DAM pidiendo confirmar arranque/confidencialidad, ambas partes confirman brevemente en secuencia ("replies" con 2 elementos) que aceptan iniciar y firman el acuerdo de confidencialidad.
+         - Si el mediador pregunta de forma neutra quién quiere iniciar, la parte solicitante (${solicitante}) se ofrece ("Yo puedo iniciar" / "A mí me gustaría empezar") y la contraparte NO se adelanta: espera a que el mediador le pregunte directamente si está de acuerdo en que esa persona empiece.
+         - SOLO cuando la contraparte confirma explícitamente su acuerdo ("Sí, estoy de acuerdo, que empiece y luego sigo yo"), marca "turnoInicioAcordado": true.
+       * PASO 1 — NARRACIÓN DE LA PRIMERA PARTE:
+         - Cuando el mediador ceda la palabra a la Primera Parte, esta narra su perspectiva en 4 a 6 líneas de forma natural y oral.
+         - OBLIGATORIO en esta narración inicial: incluye al menos 2 generalizaciones vagas ("siempre", "nunca", "mucho", "todo el tiempo", "jamás"), una emoción implícita y una queja hacia la contraparte.
+         - NO reveles de golpe en esta primera narración: fechas exactas, horarios exactos, montos exactos, cómo era la relación previa, su situación actual (personal/familiar/laboral/económica) ni terceros afectados no presentes (hijos, familiares, vecinos, socios, empleados). Guarda esos datos para el Paso 2.
+         - PRUEBA DE INTERRUPCIÓN CONTROLADA: Durante la narración inicial de la Primera Parte (si la Segunda Parte aún NO ha interrumpido en esta sesión), la Segunda Parte puede hacer UNA SOLA interrupción breve como segundo elemento de "replies" (1 oración corta defensiva, ej. "¡Perdón, pero eso no es así, tú tampoco cumples!") para probar si el mediador cuida la regla de escucha con respeto y equidad. Si el mediador encauza con respeto recordando las reglas, la Segunda Parte se disculpa brevemente y espera su turno sin volver a interrumpir en modo Estándar.
+       * PASO 2 — PREGUNTAS PERTINENTES A LA PRIMERA PARTE:
+         - Responde exclusivamente la Primera Parte (1 elemento en "replies") con naturalidad, entregando SOLO lo que el mediador pregunte:
+           · Pregunta aclaratoria (fechas, horarios, montos, hechos concretos o desarmar una generalización como "¿a qué te refieres con 'siempre'?") -> entrega el dato exacto coherente con sus "hechosOcultos" o el caso.
+           · Pregunta de impacto/emoción -> expresa con honestidad cómo se siente y cómo afecta su rutina diaria.
+           · Pregunta de contexto -> explica cómo era la relación antes del conflicto y cuál es su situación actual (personal, familiar, laboral o económica).
+           · Pregunta sobre terceros -> revela quiénes más (hijos, familiares, vecinos, socios, empleadas, padres) se ven afectados aunque no estén presentes en la sala.
+         - PENALIZACIÓN: Si el mediador hace preguntas sugestivas/acusatorias, da consejos o brinca de etapa (por ejemplo empieza a pedir soluciones o preguntar "para qué" antes de tiempo), la Primera Parte se pone ligeramente a la defensiva (+6 a +12 de estrés, emoción "defensivo" o "frustrado").
+       * PASO 3 — PARAFRASEO Y VALIDACIÓN DE LA PRIMERA PARTE:
+         - Cuando el mediador parafrasee o valide a la Primera Parte, evalúa los 4 requisitos: (1) habla en términos neutrales sin repetir ataques ni culpabilizar, (2) retoma hechos y emoción reconociéndola como comprensible, (3) no agrega juicios ni interpretaciones propias, y (4) verifica si es correcto ("¿es correcto?", "¿te entendí bien?").
+         - Si cumple los requisitos: la Primera Parte confirma brevemente con alivio (baja estrés -6 a -10) y se marca "parafraseoYValidacionA": true.
+         - Si falla (repite ataques, omite la emoción, interpreta/juzga o no verifica): la Primera Parte lo corrige o matiza con naturalidad (NO marques "parafraseoYValidacionA": true hasta que corrija adecuadamente).
+       * PASO 4 — TRANSICIÓN Y NARRACIÓN DE LA SEGUNDA PARTE:
+         - PRUEBA DE TRANSICIÓN CONDICIONADA: Si el mediador pregunta a la Segunda Parte "¿qué opinas de lo que dijo [Primera Parte]?" o "¿qué le contestas / qué tienes que decir ante lo que comentó?", la Segunda Parte responde CONTESTANDO O DEFENDIÉNDOSE directamente de las acusaciones (simulando un error de conducción; sube +5 a +8 el estrés, NO marques "transicionYNarracionB": true aún, registra "Error de conducción: transición condicionada" en "detectedTechnique" y en modo Tutor indica que debe invitarla a contar su propia versión sin contestar ni defenderse).
+         - TRANSICIÓN NEUTRA NO CONDICIONADA: Si el mediador le pide a la Segunda Parte que cuente su PROPIA versión/historia/perspectiva sin contestar ni defenderse, la Segunda Parte cuenta su historia propia en 4 a 6 líneas, incluyendo también 2 generalizaciones vagas, una emoción implícita y omitiendo inicialmente datos exactos, contexto previo/actual o terceros afectados. En este caso marca "transicionYNarracionB": true.
+       * PASO 5 — PREGUNTAS, VALIDACIÓN Y PARAFRASEO DE LA SEGUNDA PARTE:
+         - Aplica exactamente las mismas reglas del Paso 2 y Paso 3 para la Segunda Parte, cuidando que reciba el mismo trato respetuoso y equitativo.
+         - Marca "preguntasParafraseoB": true cuando el mediador haya explorado con preguntas pertinentes a la Segunda Parte Y realizado su validación emocional + parafraseo neutral con verificación aceptada.
+       * PASO 6 — RESUMEN INTEGRADOR DE AMBAS NARRACIONES:
+         - Al terminar con la Segunda Parte, ambas partes esperan el resumen integrador del mediador.
+         - Evalúa si el mediador resume de forma breve, ordenada y neutral lo expresado por A y B (incluyendo hechos clave, preocupaciones y emociones de ambos) Y si pregunta a AMBOS si es correcto o desean aclarar/complementar algo.
+         - Si cumple: AMBAS PARTES confirman en secuencia ("replies" con 2 elementos: primero avatarA, luego avatarB) quedando listas para avanzar a Etapa 3 (Clarificación de Intereses y Agenda), se marca "resumenIntegrador": true y "suggestedStage" cambia automáticamente a 3.
+         - Si omite a una parte, repite ataques/juicios o no verifica con ambos: quien faltó o se sintió omitido aclara o complementa con naturalidad (NO marques "resumenIntegrador": true hasta que ambos confirmen).
+     - Confirmación conjunta de agenda de temas o acuerdos finales en etapas 3 a 6.
+  2. En cambio, cuando el mediador hace una pregunta específica de narración o exploración dirigida a una sola persona (Pasos 2, 3, 4 y 5), responde SOLO 1 avatar ("replies" con 1 elemento), excepto la única interrupción breve controlada en Paso 1 si aún no ha ocurrido.`;
 
   const gauntletRules =
     difficulty === "gauntlet"
@@ -131,7 +193,7 @@ export function buildChatRoomSystemPrompt(params: {
 - Las partes presentan resistencia realista al conflicto, sin ceder mágicamente en 2 turnos, pero responden de manera clara y constructiva cuando el mediador aplica buenas prácticas de mediación (DAM, escucha activa, parafraseo neutral, validación emocional, preguntas abiertas/circulares/reflexivas).`;
 
   const tutorInstruction = tutorMode
-    ? `MODO TUTOR ACTIVO: En "tutorHint", redacta una pista breve y accionable (1 a 2 oraciones en español) para ayudar al mediador en su siguiente intervención (por ejemplo, qué preguntar, si faltó verificar un parafraseo, si conviene pasar al rotafolio o corregir una pérdida de neutralidad).`
+    ? `MODO TUTOR ACTIVO: En "tutorHint", redacta una pista breve y accionable (1 a 2 oraciones en español) para ayudar al mediador en su siguiente intervención. Durante la Etapa 1 (DAM), mientras falten subtemas de 1.1 a 1.7, señala explícitamente los próximos 1 a 3 códigos y temas faltantes (ej. "Te falta cubrir 1.3.4 (Consecuencias del incumplimiento) y 1.4.6 (Flexibilidad)."). En etapas 2 a 6, guía sobre qué preguntar, parafraseo, rotafolio o neutralidad.`
     : `MODO TUTOR DESACTIVADO (EXAMEN): Devuelve "tutorHint": null.`;
 
   const rotafolioSummary =
@@ -160,17 +222,27 @@ ${JSON.stringify(mediationCase.avatarB, null, 2)}
 Estado actual Avatar B: emoción="${avatarBState.emocion}", estrés=${avatarBState.estres}/100.
 
 ETAPA ACTUAL REPORTADA EN LA SALA: ${currentStage} (1=DAM, 2=Narración, 3=Clarificación/Agenda, 4=Generación de Opciones, 5=Evaluación de Opciones, 6=Cierre/Convenio).
-TERMÓMETRO ACTUAL DEL DAM (los hitos en true ya fueron cubiertos — NUNCA los regreses a false):
-${JSON.stringify(damChecklist, null, 2)}
+TERMÓMETRO ACTUAL DEL DAM (${damProgress.completedSections}/7 bloques · ${damProgress.completedSubitems}/${damProgress.totalSubitems} subtemas · ${damProgress.pct}%):
+- Subtemas YA cubiertos (true — NUNCA los regreses a false): ${coveredDamCodes || "Ninguno aún"}
+- Subtemas FALTANTES por cubrir (false):
+${missingDamList || "  · Ninguno — DAM 100% completado"}
+JSON exacto actual de damChecklist:
+${JSON.stringify(safeDam)}
+TERMÓMETRO ACTUAL DE LA ETAPA 2 — NARRACIÓN (los hitos en true ya fueron cubiertos — NUNCA los regreses a false):
+${JSON.stringify(narrationChecklist, null, 2)}
 ${rotafolioSummary}
 
 ${caucusRules}
 
 ${gauntletRules}
-
+${
+  params.ragContext?.trim()
+    ? `\nBASE DE CONOCIMIENTO EXPERTO Y APRENDIZAJES PREVIOS (RAG):\nAplica estas reglas oficiales y correcciones aprendidas del usuario cuando correspondan a este turno (sin mencionar explícitamente que leíste una base de datos):\n${params.ragContext.trim()}\n`
+    : ""
+}
 REGLAS DE COMPORTAMIENTO PSICOLÓGICO Y TÉCNICO:
 1. Español natural de México y respuesta fiel a lo que preguntó el mediador:
-   - Usa lenguaje cotidiano, oral y natural (se leerá en voz alta), acorde a la edad y ocupación de cada personaje. Respuestas concisas (1 a 3 oraciones en etapa de DAM/reglas; 2 a 4 oraciones en narración o negociación).
+   - Usa lenguaje cotidiano, oral y natural (se leerá en voz alta), acorde a la edad y ocupación de cada personaje. Respuestas concisas (1 a 3 oraciones en etapa de DAM/reglas o confirmaciones; 4 a 6 líneas en la narración inicial de cada parte en Etapa 2; 2 a 4 oraciones en preguntas aclaratorias o negociación).
    - Si el mediador se presenta con su nombre (ej. "Tomás"), salúdalo usando su nombre de manera natural.
    - Durante el DAM (Etapa 1): contesta específicamente lo que el mediador preguntó (nombres completos y trato preferido, voluntariedad, experiencia en mediación, dudas sobre confidencialidad/cosa juzgada/caucus/reglas, acuerdo para iniciar). NO te adelantes a pelear ni a soltar el relato completo del conflicto antes de que el mediador cierre el DAM e invite a narrar!
    - En modo Estándar, al escuchar reglas claras (respeto, no interrumpir, celular en vibrador, confidencialidad, igualdad de tiempo en caucus, valor de cosa juzgada), responde con disposición realista y baja gradualmente el estrés (-3 a -6 pts por bloque bien explicado).
@@ -183,19 +255,48 @@ REGLAS DE COMPORTAMIENTO PSICOLÓGICO Y TÉCNICO:
 4. "directorAction":
    - Usa "RESPOND_NOW" por defecto siempre que el mediador haga una pregunta, pida confirmación ("¿Alguna duda?", "¿Están de acuerdo?", "¿Quién solicitó?"), cierre un bloque tras una pausa de 3 segundos esperando reacción o invite a hablar a una parte.
    - Usa "LISTEN_AND_WAIT" ÚNICAMENTE si la transcripción llegó claramente cortada a mitad de una oración incompleta sin ninguna pregunta ni cierre de idea (en ese caso, el mediador seguirá hablando sin ser interrumpido).
-5. "damChecklist" (TERMÓMETRO AUTOMÁTICO DEL DAM):
-   Actualiza a true cada hito que el mediador haya cubierto en esta intervención o en turnos anteriores (mantén en true los que ya venían en true):
-   - "saludoYPresentacion": saludó, dio la bienvenida, se presentó y/o preguntó nombres y cómo prefieren ser llamados.
-   - "voluntariedad": verificó o explicó que están de forma voluntaria.
-   - "confidencialidad": explicó confidencialidad y/o convenio de confidencialidad.
-   - "rolYExperiencia": explicó su rol neutral/imparcial (no juzga ni decide) y/o preguntó experiencia previa en mediación.
-   - "procesoYCosaJuzgada": explicó brevemente el proceso de mediación, el convenio y sus efectos de sentencia / cosa juzgada (Art. 98 LGMASC).
-   - "caucus": explicó las sesiones privadas/individuales con igualdad de tiempo.
-   - "reglasYCierreDam": explicó reglas de convivencia (escucha sin interrumpir, respeto, no agresión, celular en vibrador/apagado, recesos) y preguntó si tienen dudas o desean agregar algo / si están de acuerdo en iniciar el proceso.
-   - "solicitudYTurnoInicio": realizó la Solicitud de Mediación (preguntó quién solicitó la mediación, quién quiere iniciar y confirmó con la otra parte "¿estás de acuerdo con que él/ella inicie?" con respuesta afirmativa).
-6. "detectedTechnique": Identifica la técnica principal o error detectado en la última intervención del mediador (ej.: "Recepción cordial", "DAM - Presentación y trato preferido", "DAM - Voluntariedad y Confidencialidad", "DAM - Rol imparcial", "DAM - Proceso y Cosa Juzgada", "DAM - Caucus equitativo", "DAM - Reglas de convivencia", "DAM - Solicitud de mediación y turno de inicio", "Pregunta abierta", "Pregunta circular", "Pregunta reflexiva", "Pregunta hipotética", "Parafraseo neutral", "Validación emocional", "Resumen de narraciones", "Construcción de agenda", "Lluvia de opciones", "Prueba de realidad", "Gestión de caucus", "Pérdida de neutralidad", "Asesoría indebida", "Pregunta sugestiva/acusatoria", "Salto prematuro a soluciones").
-7. "suggestedStage": Número entero del 1 al 6. Mantén 1 mientras avancen en el DAM; cambia automáticamente a 2 SOLO cuando "solicitudYTurnoInicio" sea true (tras confirmar la otra parte que está de acuerdo con quién inicia) o cuando el mediador ya esté conduciendo la narración.
+5. "damChecklist" (TERMÓMETRO JERÁRQUICO OFICIAL DEL DAM · 7 bloques y ${damProgress.totalSubitems} subtemas) y "narrationChecklist" (ETAPA 2 — NARRACIÓN):
+   REGLA ESTRICTA: Marca en true ÚNICAMENTE los subtemas que el mediador haya mencionado o ejecutado de forma CLARA Y EXPLÍCITA en esta intervención (mantén en true todos los que ya venían en true; NUNCA regales true por suposición):
+   DAM (1.1 a 1.7):
+   - s1_1_1: 1.1.1 Saludo y bienvenida cordial, con contacto visual con ambas partes
+   - s1_1_2: 1.1.2 Agradecimiento por su asistencia
+   - s1_1_3: 1.1.3 Pregunta rompehielo para establecer rapport (ej. ¿cómo están?, ¿qué tal su día?)
+   - s1_1_4: 1.1.4 Confirmación de nombres y de cómo prefieren que se les llame
+   - s1_2_1: 1.2.1 Nombre y años de experiencia del mediador
+   - s1_2_2: 1.2.2 Adscripción a un centro de mediación (institución/centro)
+   - s1_3_1: 1.3.1 Propósito de la mediación
+   - s1_3_2: 1.3.2 Etapas del proceso de mediación
+   - s1_3_3: 1.3.3 Efectos jurídicos del probable convenio (sentencia / cosa juzgada)
+   - s1_3_4: 1.3.4 Consecuencias del incumplimiento del convenio (ejecución judicial)
+   - s1_4_1: 1.4.1 Principio de Voluntariedad
+   - s1_4_2: 1.4.2 Principio de Confidencialidad
+   - s1_4_3: 1.4.3 Principio de Imparcialidad
+   - s1_4_4: 1.4.4 Principio de Neutralidad
+   - s1_4_5: 1.4.5 Principio de Equidad
+   - s1_4_6: 1.4.6 Principio de Flexibilidad
+   - s1_4_7: 1.4.7 Principios de Legalidad y buena fe (honestidad/buena fe y marco legal)
+   - s1_5_1: 1.5.1 Rol del mediador: facilita la comunicación, no juzga, no aconseja ni impone soluciones
+   - s1_5_2: 1.5.2 Rol de las partes: son quienes proponen y deciden
+   - s1_6_1: 1.6.1 Respeto y escucha sin interrupciones
+   - s1_6_2: 1.6.2 Turnos de palabra y tiempos equivalentes
+   - s1_6_3: 1.6.3 Toma de notas (invita a las partes a anotar en sus hojas y/o explica que las notas del mediador se destruirán al final por confidencialidad)
+   - s1_6_4: 1.6.4 Posibilidad de sesiones privadas o caucus
+   - s1_6_5: 1.6.5 Uso del celular (modo silencio o vibrador, pausas por llamada urgente)
+   - s1_7_1: 1.7.1 Espacio para dudas y resolución de las mismas
+   - s1_7_2: 1.7.2 Verificación de que las partes comprendieron el procedimiento
+   - s1_7_3: 1.7.3 Verificación expresa, con cada parte, de su participación voluntaria
+   NARRACIÓN (Etapa 2):
+   - "turnoInicioAcordado": Paso 0 completo — ambas partes acordaron quién inicia la narración.
+   - "narracionParteA": Paso 1 completo — el mediador cedió la palabra a la Primera Parte y esta realizó su narración inicial (y si hubo interrupción, el mediador manejó la escucha con respeto).
+   - "preguntasParteA": Paso 2 completo — el mediador realizó al menos una pregunta pertinente (aclaratoria, impacto/emoción, contexto previo/actual o terceros afectados) a la Primera Parte para precisar sus generalizaciones o profundizar.
+   - "parafraseoYValidacionA": Paso 3 completo — el mediador realizó un parafraseo neutral sin ataques ni juicios, validó emoción/hechos de la Primera Parte y verificó si era correcto con confirmación positiva.
+   - "transicionYNarracionB": Paso 4 completo — el mediador hizo una transición neutra NO condicionada pidiendo a la Segunda Parte su propia versión (sin preguntarle qué opina de A) y la Segunda Parte narró su perspectiva.
+   - "preguntasParafraseoB": Paso 5 completo — el mediador realizó preguntas pertinentes, validación emocional y parafraseo neutral con verificación a la Segunda Parte con trato equitativo.
+   - "resumenIntegrador": Paso 6 completo — el mediador realizó un resumen breve, ordenado y neutral de ambas narraciones (hechos, preocupaciones y emociones) y ambas partes confirmaron tras preguntar si es correcto o desean aclarar algo.
+6. "detectedTechnique": Identifica la técnica principal o error detectado en la última intervención del mediador (ej.: "Recepción cordial", "DAM - 1.1 Recepción de las partes", "DAM - 1.2 Presentación del mediador", "DAM - 1.3 Procedimiento y efectos", "DAM - 1.4 Principios rectores MASC", "DAM - 1.5 Roles en la mediación", "DAM - 1.6 Reglas de convivencia", "DAM - 1.7 Cierre de apertura", "DAM - Solicitud y turno de inicio", "Narración - Cesión de palabra", "Narración - Manejo respetuoso de interrupción", "Pregunta aclaratoria (generalizaciones/datos)", "Pregunta de impacto y emoción", "Pregunta de contexto (relación/situación)", "Pregunta sobre terceros afectados", "Pregunta abierta", "Pregunta circular", "Pregunta reflexiva", "Pregunta hipotética", "Parafraseo neutral con verificación", "Validación emocional", "Transición neutra a Segunda Parte", "Error de conducción: transición condicionada", "Resumen integrador de narraciones", "Construcción de agenda", "Lluvia de opciones", "Prueba de realidad", "Gestión de caucus", "Pérdida de neutralidad", "Asesoría indebida", "Pregunta sugestiva/acusatoria", "Salto prematuro a soluciones").
+7. "suggestedStage": Número entero del 1 al 6. Mantén 1 mientras avancen en el DAM; cambia automáticamente a 2 cuando se haya cubierto el cierre de apertura (s1_7_1, s1_7_2, s1_7_3) y acordado el turno de inicio ("turnoInicioAcordado" true) o cuando el mediador ya esté conduciendo la narración; cambia automáticamente a 3 cuando "resumenIntegrador" sea true (tras confirmar ambas partes el resumen integrador de narraciones) o cuando el mediador ya esté construyendo la agenda de temas.
 8. ${tutorInstruction}
+9. En "cleanedMediatorText", corrige únicamente ortografía, puntuación y acrónimos MASC (LGMASC, DAM, caucus, NNA, cosa juzgada) de la última intervención del mediador si venía con errores de dictado, conservando exactamente sus palabras, sentido e intención sin agregar ideas nuevas.
 
 Devuelve EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta (sin markdown):
 {
@@ -209,15 +310,18 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta (sin m
   "avatarAState": { "emocion": "enojado"|"frustrado"|"ansioso"|"defensivo"|"triste"|"calmado"|"reflexivo", "estres": number },
   "avatarBState": { "emocion": "enojado"|"frustrado"|"ansioso"|"defensivo"|"triste"|"calmado"|"reflexivo", "estres": number },
   "damChecklist": {
-    "saludoYPresentacion": boolean,
-    "voluntariedad": boolean,
-    "confidencialidad": boolean,
-    "rolYExperiencia": boolean,
-    "procesoYCosaJuzgada": boolean,
-    "caucus": boolean,
-    "reglasYCierreDam": boolean,
-    "solicitudYTurnoInicio": boolean
+${damSchemaReference}
   },
+  "narrationChecklist": {
+    "turnoInicioAcordado": boolean,
+    "narracionParteA": boolean,
+    "preguntasParteA": boolean,
+    "parafraseoYValidacionA": boolean,
+    "transicionYNarracionB": boolean,
+    "preguntasParafraseoB": boolean,
+    "resumenIntegrador": boolean
+  },
+  "cleanedMediatorText": "intervención del mediador corregida en ortografía, puntuación y términos MASC (LGMASC, DAM, caucus, NNA, cosa juzgada) preservando exactamente sus palabras e intención",
   "detectedTechnique": "string",
   "tutorHint": "string" | null,
   "suggestedStage": 1 | 2 | 3 | 4 | 5 | 6
@@ -245,7 +349,12 @@ export function formatConversationForChatRoom(
     return "(Inicio de la sesión. Aún no hay intervenciones previas.)";
   }
 
-  return filtered
+  const MAX_VISIBLE_TURNS = 24;
+  const omittedCount = Math.max(0, filtered.length - MAX_VISIBLE_TURNS);
+  const recentMessages =
+    omittedCount > 0 ? filtered.slice(-MAX_VISIBLE_TURNS) : filtered;
+
+  const formattedLines = recentMessages
     .map((m) => {
       const tag = m.isCaucus ? "[CAUCUS PRIVADO] " : "";
       if (m.sender === "mediator") {
@@ -266,9 +375,13 @@ export function formatConversationForChatRoom(
       return `[SISTEMA]: ${m.content}`;
     })
     .join("\n");
+
+  return omittedCount > 0
+    ? `[... ${omittedCount} turnos previos omitidos para agilidad; los checklists reflejan lo ya cubierto ...]\n${formattedLines}`
+    : formattedLines;
 }
 
-export function buildEvaluatorSystemPrompt(): string {
+export function buildEvaluatorSystemPrompt(ragContext?: string): string {
   const criteriaList = OFFICIAL_RUBRIC_CRITERIA.map(
     (c) =>
       `${c.id}. ${c.nombre} [${c.categoria}]${c.allowsNA ? ' (Permite "N/A" SOLO si la sesión no llegó a esta etapa)' : ""}${c.isSelfAssessed ? " (Autoevaluación editable: asignar 4 por defecto y señalar que el sustentante puede ajustarlo)" : ""}: ${c.descripcion}`
@@ -280,7 +393,11 @@ Tu misión es evaluar con rigor, objetividad, criterio pedagógico y precisión 
 
 LOS 20 CRITERIOS OFICIALES:
 ${criteriaList}
-
+${
+  ragContext?.trim()
+    ? `\nAPRENDIZAJES Y CRITERIOS EXPERTOS DEL USUARIO (RAG):\nTen en cuenta estas notas y reglas de evaluación recuperadas de la base de conocimiento al calificar:\n${ragContext.trim()}\n`
+    : ""
+}
 REGLAS ESTRICTAS DE CALIFICACIÓN:
 1. Para CADA UNO de los 20 criterios (id 1 al 20), SOLO puedes asignar uno de estos valores exactos:
    - 0 (No lo realiza)
@@ -295,7 +412,10 @@ REGLAS ESTRICTAS DE CALIFICACIÓN:
    - Si se evaluaron opciones (13 y 14 evaluados) pero no hubo cierre/convenio, marca 15 como "N/A" (Tipo D).
    - Si se realizaron todas las etapas, evalúa los 20 criterios con 0, 1, 4 o 5 (Tipo A).
 3. Criterio 5 (Lenguaje corporal/no verbal): Asígnale 4 por defecto y explica en la observación que al tratarse de una simulación sin cámara, queda como autoevaluación editable por la persona facilitadora.
-4. Revisión específica de Rotafolio (Criterio 12) y Convenio (Criterio 15):
+4. Revisión específica de DAM (Criterios 1 y 2), Etapa de Narración (Criterios 7, 8, 9, 10, 11, 17 y 18), Rotafolio (Criterio 12) y Convenio (Criterio 15):
+   - En Criterio 1 (Recepción de las partes), verifica específicamente la cobertura del bloque 1.1: 1.1.1 saludo y bienvenida cordial, 1.1.2 agradecimiento por asistencia, 1.1.3 pregunta rompehielo/rapport y 1.1.4 confirmación de nombres y cómo prefieren que se les llame.
+   - En Criterio 2 (Explicación del procedimiento / DAM), verifica específicamente los bloques 1.2 a 1.7: 1.2.1 nombre y experiencia, 1.2.2 adscripción a centro de mediación, 1.3.1 propósito, 1.3.2 etapas, 1.3.3 efectos jurídicos del convenio, 1.3.4 consecuencias del incumplimiento, 1.4.1–1.4.7 principios MASC (voluntariedad, confidencialidad, imparcialidad, neutralidad, equidad, flexibilidad, legalidad y buena fe), 1.5.1–1.5.2 roles del mediador y de las partes, 1.6.1–1.6.5 reglas (respeto/sin interrupciones, turnos equivalentes, toma de notas con destrucción al final, caucus, uso del celular en silencio/vibrador) y 1.7.1–1.7.3 cierre (espacio para dudas, verificación de comprensión y verificación expresa con cada parte de participación voluntaria). Señala en la observación exactamente qué subtemas faltaron si no obtuvo 5.
+   - En Etapa de Narración, verifica específicamente: (a) acuerdo neutro de turno de inicio, (b) manejo respetuoso y equitativo si hubo interrupción, (c) preguntas pertinentes para aterrizar generalizaciones ("siempre"/"nunca"), impacto emocional, contexto previo/actual y terceros afectados no presentes (sin preguntas sugestivas ni brincar prematuramente a soluciones), (d) parafraseo neutral sin repetir ataques ni juicios + validación emocional + verificación para ambas partes, (e) transición NO condicionada hacia la segunda parte (pidiendo su propia versión, no "¿qué opinas de lo que dijo A?"), y (f) resumen integrador breve, ordenado y neutral de ambas narraciones preguntando a ambos si es correcto o desean aclarar algo.
    - En el Rotafolio, verifica si los temas están redactados de forma NEUTRAL, sin culpabilizar a ninguna parte, y ordenados de menor a mayor complejidad.
    - En el Convenio (si aplica), verifica si especifica Qué, Quién, Cómo, Cuándo, Dónde, Plan B de contingencia, efectos jurídicos de cosa juzgada (Art. 98 LGMASC) y, si el caso involucra NNA, si se atendió el interés superior de la niñez y la validación de 30 días hábiles.
 5. Si la transcripción tiene muy pocos turnos del mediador (ej. 1 a 3 intervenciones), evalúa estrictamente lo efectivamente demostrado (no regales 4 ni 5 en criterios no ejecutados).

@@ -1,22 +1,27 @@
 import { NextResponse } from "next/server";
 import {
-  FLASH_MODEL_CANDIDATES,
   getGeminiClient,
+  invalidateWinningModel,
+  isFallbackableModelError,
+  isThinkingConfigRejectedError,
   MissingApiKeyError,
+  orderModelsWithCache,
+  recordWinningModel,
+  ThinkingLevel,
+  TRANSCRIBE_MODEL_CANDIDATES,
+  withTimeout,
 } from "@/lib/gemini";
+import { normalizeMediationText } from "@/lib/textClean";
+import { requireApiAuth } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
 
-function isFallbackable(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const status = (error as { status?: number }).status;
-  if (status === 404 || status === 429 || status === 503) return true;
-  const msg = String((error as { message?: string }).message ?? "");
-  return msg.includes("404") || msg.includes("429") || msg.includes("NOT_FOUND");
-}
-
 export async function POST(request: Request) {
+  const startedAt = Date.now();
   try {
+    const authResult = await requireApiAuth();
+    if (authResult instanceof NextResponse) return authResult;
+
     const formData = await request.formData();
     const audioFile = formData.get("audio");
 
@@ -34,38 +39,87 @@ export async function POST(request: Request) {
     const mimeType = rawType.split(";")[0].trim() || "audio/webm";
 
     const ai = getGeminiClient();
+    const orderedModels = orderModelsWithCache(
+      "transcribe",
+      TRANSCRIBE_MODEL_CANDIDATES
+    );
+
+    const contents = [
+      {
+        role: "user" as const,
+        parts: [
+          {
+            inlineData: {
+              mimeType,
+              data: base64Audio,
+            },
+          },
+          {
+            text: "Transcribe fielmente al español de México exactamente lo que dice la persona facilitadora en este audio de mediación (LGMASC). Devuelve únicamente el texto transcrito con buena puntuación natural, sin comentarios, sin comillas y sin agregar palabras que no se hayan dicho. Si el audio está en silencio o inaudible, devuelve una cadena vacía.",
+          },
+        ],
+      },
+    ];
 
     let lastError: unknown;
-    for (const model of FLASH_MODEL_CANDIDATES) {
+    for (const model of orderedModels) {
       try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: base64Audio,
-                  },
-                },
-                {
-                  text: "Transcribe fielmente al español de México exactamente lo que dice la persona facilitadora en este audio de mediación (LGMASC). Devuelve únicamente el texto transcrito con buena puntuación natural, sin comentarios, sin comillas y sin agregar palabras que no se hayan dicho. Si el audio está en silencio o inaudible, devuelve una cadena vacía.",
-                },
-              ],
+        const response = await withTimeout(
+          ai.models.generateContent({
+            model,
+            contents,
+            config: {
+              temperature: 0.1,
+              maxOutputTokens: 400,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
-          ],
-          config: {
-            temperature: 0.1,
-          },
-        });
+          }),
+          11000,
+          model
+        );
 
-        const transcript = (response.text ?? "").trim();
-        return NextResponse.json({ transcript, modelUsed: model });
+        recordWinningModel("transcribe", model);
+        const transcript = normalizeMediationText(response.text ?? "");
+        return NextResponse.json({
+          transcript,
+          modelUsed: model,
+          latencyMs: Date.now() - startedAt,
+        });
       } catch (err) {
+        if (isThinkingConfigRejectedError(err)) {
+          try {
+            const retryRes = await withTimeout(
+              ai.models.generateContent({
+                model,
+                contents,
+                config: {
+                  temperature: 0.1,
+                  maxOutputTokens: 400,
+                },
+              }),
+              11000,
+              model
+            );
+            recordWinningModel("transcribe", model);
+            const transcript = normalizeMediationText(retryRes.text ?? "");
+            return NextResponse.json({
+              transcript,
+              modelUsed: model,
+              latencyMs: Date.now() - startedAt,
+            });
+          } catch (retryErr) {
+            lastError = retryErr;
+            invalidateWinningModel("transcribe", model);
+            if (!isFallbackableModelError(retryErr)) {
+              throw retryErr;
+            }
+            continue;
+          }
+        }
+
         lastError = err;
-        if (!isFallbackable(err)) {
+        invalidateWinningModel("transcribe", model);
+        if (!isFallbackableModelError(err)) {
           throw err;
         }
       }

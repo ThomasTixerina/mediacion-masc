@@ -8,24 +8,46 @@ import {
   parseModelJson,
 } from "@/lib/gemini";
 import {
+  mergeDamChecklistsMonotonic,
+  normalizeDamChecklist,
+} from "@/lib/damStructure";
+import {
   buildChatRoomSystemPrompt,
   formatConversationForChatRoom,
 } from "@/lib/prompts";
+import { formatRagContextForPrompt, retrieveRagContext } from "@/lib/rag";
+import { pickSafeCleanedText } from "@/lib/textClean";
+import { requireApiAuth } from "@/lib/supabase/server";
 import {
   ChatRoomRequestSchema,
   ChatRoomResponseSchema,
-  DEFAULT_DAM_CHECKLIST,
-  type DamChecklist,
+  DEFAULT_NARRATION_CHECKLIST,
+  type NarrationChecklist,
 } from "@/types/mediation";
 
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  const startedAt = Date.now();
   try {
+    const authResult = await requireApiAuth();
+    if (authResult instanceof NextResponse) return authResult;
+
     const body: unknown = await request.json();
     const payload = ChatRoomRequestSchema.parse(body);
 
     const ai = getGeminiClient();
+
+    const normalizedInputDam = normalizeDamChecklist(payload.damChecklist);
+
+    const ragQuery = `${payload.mediationCase.titulo} | Etapa ${payload.currentStage} | ${payload.mediatorInput}`;
+    const ragChunks = await retrieveRagContext({
+      query: ragQuery,
+      stage: payload.currentStage,
+      matchCount: 4,
+      minSimilarity: 0.42,
+    });
+    const ragContext = formatRagContextForPrompt(ragChunks);
 
     const systemInstruction = buildChatRoomSystemPrompt({
       mediationCase: payload.mediationCase,
@@ -37,9 +59,12 @@ export async function POST(request: Request) {
       avatarAState: payload.avatarAState,
       avatarBState: payload.avatarBState,
       solicitante: payload.solicitante,
-      damChecklist: payload.damChecklist ?? DEFAULT_DAM_CHECKLIST,
+      damChecklist: normalizedInputDam,
+      narrationChecklist:
+        payload.narrationChecklist ?? DEFAULT_NARRATION_CHECKLIST,
       lastSpeaker: payload.lastSpeaker,
       rotafolio: payload.rotafolio,
+      ragContext,
     });
 
     const historyText = formatConversationForChatRoom(
@@ -74,10 +99,14 @@ Responde exclusivamente en formato JSON estricto como el avatar correspondiente.
       ai,
       models: FLASH_MODEL_CANDIDATES,
       contents: userPrompt,
+      poolKey: "chat-room",
+      timeoutMs: 14000,
+      lowLatency: true,
       config: {
         systemInstruction,
         responseMimeType: "application/json",
         temperature: 0.75,
+        maxOutputTokens: 1500,
       },
     });
 
@@ -149,21 +178,41 @@ Responde exclusivamente en formato JSON estricto como el avatar correspondiente.
       parsed.message = normalizedReplies[0].message;
     }
 
-    // Merge DAM checklist monotonically so completed milestones never regress
-    const prevDam: DamChecklist = payload.damChecklist ?? DEFAULT_DAM_CHECKLIST;
-    const rawDam = (parsed.damChecklist ?? {}) as Partial<Record<keyof DamChecklist, unknown>>;
-    const mergedDam: DamChecklist = {
-      saludoYPresentacion: prevDam.saludoYPresentacion || Boolean(rawDam.saludoYPresentacion),
-      voluntariedad: prevDam.voluntariedad || Boolean(rawDam.voluntariedad),
-      confidencialidad: prevDam.confidencialidad || Boolean(rawDam.confidencialidad),
-      rolYExperiencia: prevDam.rolYExperiencia || Boolean(rawDam.rolYExperiencia),
-      procesoYCosaJuzgada: prevDam.procesoYCosaJuzgada || Boolean(rawDam.procesoYCosaJuzgada),
-      caucus: prevDam.caucus || Boolean(rawDam.caucus),
-      reglasYCierreDam: prevDam.reglasYCierreDam || Boolean(rawDam.reglasYCierreDam),
-      solicitudYTurnoInicio:
-        prevDam.solicitudYTurnoInicio || Boolean(rawDam.solicitudYTurnoInicio),
-    };
+    // Merge DAM checklist monotonically across all 26 subitems so completed points never regress
+    const mergedDam = mergeDamChecklistsMonotonic(
+      normalizedInputDam,
+      parsed.damChecklist
+    );
     parsed.damChecklist = mergedDam;
+
+    // Merge Narration checklist monotonically so completed milestones never regress
+    const prevNarration: NarrationChecklist =
+      payload.narrationChecklist ?? DEFAULT_NARRATION_CHECKLIST;
+    const rawNarration = (parsed.narrationChecklist ?? {}) as Partial<
+      Record<keyof NarrationChecklist, unknown>
+    >;
+    const mergedNarration: NarrationChecklist = {
+      turnoInicioAcordado:
+        prevNarration.turnoInicioAcordado ||
+        Boolean(rawNarration.turnoInicioAcordado),
+      narracionParteA:
+        prevNarration.narracionParteA || Boolean(rawNarration.narracionParteA),
+      preguntasParteA:
+        prevNarration.preguntasParteA || Boolean(rawNarration.preguntasParteA),
+      parafraseoYValidacionA:
+        prevNarration.parafraseoYValidacionA ||
+        Boolean(rawNarration.parafraseoYValidacionA),
+      transicionYNarracionB:
+        prevNarration.transicionYNarracionB ||
+        Boolean(rawNarration.transicionYNarracionB),
+      preguntasParafraseoB:
+        prevNarration.preguntasParafraseoB ||
+        Boolean(rawNarration.preguntasParafraseoB),
+      resumenIntegrador:
+        prevNarration.resumenIntegrador ||
+        Boolean(rawNarration.resumenIntegrador),
+    };
+    parsed.narrationChecklist = mergedNarration;
 
     if (
       parsed.directorAction !== "RESPOND_NOW" &&
@@ -189,6 +238,16 @@ Responde exclusivamente en formato JSON estricto como el avatar correspondiente.
         Math.max(1, Math.round(parsed.suggestedStage))
       );
     }
+
+    parsed.cleanedMediatorText = pickSafeCleanedText(
+      payload.mediatorInput,
+      typeof parsed.cleanedMediatorText === "string"
+        ? parsed.cleanedMediatorText
+        : null
+    );
+    parsed.latencyMs = Date.now() - startedAt;
+    parsed.modelUsed = response.modelUsed;
+    parsed.ragHitsCount = ragChunks.length;
 
     const validated = ChatRoomResponseSchema.parse(parsed);
     return NextResponse.json(validated);

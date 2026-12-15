@@ -24,9 +24,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { getDamProgressPercent } from "@/components/DamThermometer";
+import { normalizeDamChecklist } from "@/lib/damStructure";
 import { calculateRubricScore, OFFICIAL_RUBRIC_CRITERIA } from "@/lib/rubric";
 import {
-  DEFAULT_DAM_CHECKLIST,
   type Materia,
   type MediationSessionRecord,
 } from "@/types/mediation";
@@ -100,7 +100,7 @@ export default function HistoryView({
       const calc = calculateRubricScore(session.evaluation!.criterios);
       const meta = metaById.get(session.id) ?? { delta: null, attemptNumber: 1 };
       const dam = getDamProgressPercent(
-        session.damChecklist ?? DEFAULT_DAM_CHECKLIST
+        normalizeDamChecklist(session.damChecklist)
       );
       return { session, calc, dam, ...meta };
     });

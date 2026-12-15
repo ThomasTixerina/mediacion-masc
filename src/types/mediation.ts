@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  createCompletedDamChecklist,
+  createEmptyDamChecklist,
+} from "@/lib/damStructure";
 
 export const MateriaSchema = z.enum([
   "Civil",
@@ -121,26 +125,60 @@ export interface ConvenioState {
 }
 
 export const DamChecklistSchema = z.object({
-  saludoYPresentacion: z.boolean().default(false),
-  voluntariedad: z.boolean().default(false),
-  confidencialidad: z.boolean().default(false),
-  rolYExperiencia: z.boolean().default(false),
-  procesoYCosaJuzgada: z.boolean().default(false),
-  caucus: z.boolean().default(false),
-  reglasYCierreDam: z.boolean().default(false),
-  solicitudYTurnoInicio: z.boolean().default(false),
+  s1_1_1: z.boolean().default(false),
+  s1_1_2: z.boolean().default(false),
+  s1_1_3: z.boolean().default(false),
+  s1_1_4: z.boolean().default(false),
+  s1_2_1: z.boolean().default(false),
+  s1_2_2: z.boolean().default(false),
+  s1_3_1: z.boolean().default(false),
+  s1_3_2: z.boolean().default(false),
+  s1_3_3: z.boolean().default(false),
+  s1_3_4: z.boolean().default(false),
+  s1_4_1: z.boolean().default(false),
+  s1_4_2: z.boolean().default(false),
+  s1_4_3: z.boolean().default(false),
+  s1_4_4: z.boolean().default(false),
+  s1_4_5: z.boolean().default(false),
+  s1_4_6: z.boolean().default(false),
+  s1_4_7: z.boolean().default(false),
+  s1_5_1: z.boolean().default(false),
+  s1_5_2: z.boolean().default(false),
+  s1_6_1: z.boolean().default(false),
+  s1_6_2: z.boolean().default(false),
+  s1_6_3: z.boolean().default(false),
+  s1_6_4: z.boolean().default(false),
+  s1_6_5: z.boolean().default(false),
+  s1_7_1: z.boolean().default(false),
+  s1_7_2: z.boolean().default(false),
+  s1_7_3: z.boolean().default(false),
 });
 export type DamChecklist = z.infer<typeof DamChecklistSchema>;
 
-export const DEFAULT_DAM_CHECKLIST: DamChecklist = {
-  saludoYPresentacion: false,
-  voluntariedad: false,
-  confidencialidad: false,
-  rolYExperiencia: false,
-  procesoYCosaJuzgada: false,
-  caucus: false,
-  reglasYCierreDam: false,
-  solicitudYTurnoInicio: false,
+export const DEFAULT_DAM_CHECKLIST: DamChecklist = createEmptyDamChecklist();
+
+export const COMPLETED_DAM_BEFORE_TURN_CHECKLIST: DamChecklist =
+  createCompletedDamChecklist();
+
+export const NarrationChecklistSchema = z.object({
+  turnoInicioAcordado: z.boolean().default(false),
+  narracionParteA: z.boolean().default(false),
+  preguntasParteA: z.boolean().default(false),
+  parafraseoYValidacionA: z.boolean().default(false),
+  transicionYNarracionB: z.boolean().default(false),
+  preguntasParafraseoB: z.boolean().default(false),
+  resumenIntegrador: z.boolean().default(false),
+});
+export type NarrationChecklist = z.infer<typeof NarrationChecklistSchema>;
+
+export const DEFAULT_NARRATION_CHECKLIST: NarrationChecklist = {
+  turnoInicioAcordado: false,
+  narracionParteA: false,
+  preguntasParteA: false,
+  parafraseoYValidacionA: false,
+  transicionYNarracionB: false,
+  preguntasParafraseoB: false,
+  resumenIntegrador: false,
 };
 
 export const ChatRoomRequestSchema = z.object({
@@ -168,6 +206,7 @@ export const ChatRoomRequestSchema = z.object({
   avatarBState: AvatarStateSchema,
   solicitante: z.enum(["avatarA", "avatarB"]).optional(),
   damChecklist: DamChecklistSchema.optional(),
+  narrationChecklist: NarrationChecklistSchema.optional(),
   lastSpeaker: z.enum(["avatarA", "avatarB"]).nullable().optional(),
   rotafolio: z
     .object({
@@ -208,6 +247,11 @@ export const ChatRoomResponseSchema = z.object({
   avatarAState: AvatarStateSchema,
   avatarBState: AvatarStateSchema,
   damChecklist: DamChecklistSchema.optional(),
+  narrationChecklist: NarrationChecklistSchema.optional(),
+  cleanedMediatorText: z.string().optional(),
+  latencyMs: z.number().optional(),
+  modelUsed: z.string().optional(),
+  ragHitsCount: z.number().int().min(0).optional(),
   detectedTechnique: z.string().min(1),
   tutorHint: z.string().nullable(),
   suggestedStage: z.number().int().min(1).max(6),
@@ -327,6 +371,7 @@ export interface MediationSessionRecord {
   tutorMode: boolean;
   solicitante?: "avatarA" | "avatarB";
   damChecklist?: DamChecklist;
+  narrationChecklist?: NarrationChecklist;
   avatarAState: AvatarState;
   avatarBState: AvatarState;
   messages: ChatMessage[];
