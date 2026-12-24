@@ -342,11 +342,11 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-[#DFD9D4] bg-[#FBF9F6] px-5 pt-2">
+        <div className="flex overflow-x-auto border-b border-[#DFD9D4] bg-[#FBF9F6] px-3 pt-2 sm:px-5">
           <button
             type="button"
             onClick={() => setActiveTab("learnings")}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 ${
               activeTab === "learnings"
                 ? "border-[#5E1700] text-[#5E1700]"
                 : "border-transparent text-[#55423D] hover:text-[#1B1C1A]"
@@ -358,7 +358,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
           <button
             type="button"
             onClick={() => setActiveTab("knowledge")}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 ${
               activeTab === "knowledge"
                 ? "border-[#006A63] text-[#006A63]"
                 : "border-transparent text-[#55423D] hover:text-[#1B1C1A]"
@@ -370,7 +370,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-5">
           {activeTab === "learnings" ? (
             <div className="space-y-5">
               <form
@@ -390,7 +390,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                     <select
                       value={newStage}
                       onChange={(e) => setNewStage(Number(e.target.value))}
-                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
+                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                     >
                       {STAGE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -406,7 +406,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                     <select
                       value={newKind}
                       onChange={(e) => setNewKind(e.target.value)}
-                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
+                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                     >
                       {Object.entries(KIND_LABELS).map(([k, label]) => (
                         <option key={k} value={k}>
@@ -426,7 +426,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Ej. Esperar a confirmar ambos nombres en 1.1.4 antes de hablar del conflicto"
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-1.5 text-xs text-[#1B1C1A]"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                     required
                   />
                 </div>
@@ -440,7 +440,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                     value={newLesson}
                     onChange={(e) => setNewLesson(e.target.value)}
                     placeholder="Describe qué debe hacer o evitar la IA en futuras sesiones..."
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-xs text-[#1B1C1A]"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-base text-[#1B1C1A] sm:text-xs"
                     required
                   />
                 </div>
@@ -610,9 +610,16 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  {syncingOfficial
-                    ? "Sincronizando..."
-                    : "Sincronizar Base Oficial MASC (Doc + LGMASC)"}
+                  {syncingOfficial ? (
+                    "Sincronizando..."
+                  ) : (
+                    <>
+                      <span className="sm:hidden">Sincronizar Base Oficial</span>
+                      <span className="hidden sm:inline">
+                        Sincronizar Base Oficial MASC (Doc + LGMASC)
+                      </span>
+                    </>
+                  )}
                 </button>
               </div>
 
@@ -635,7 +642,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                       type="text"
                       value={docSourceName}
                       onChange={(e) => setDocSourceName(e.target.value)}
-                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
+                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                     />
                   </div>
                   <div>
@@ -645,7 +652,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                     <select
                       value={docStage}
                       onChange={(e) => setDocStage(Number(e.target.value))}
-                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
+                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                     >
                       {STAGE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -663,7 +670,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                       value={docCategory}
                       onChange={(e) => setDocCategory(e.target.value)}
                       placeholder="notebooklm, dam, ley..."
-                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
+                      className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                     />
                   </div>
                 </div>
@@ -677,7 +684,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                     value={docTitle}
                     onChange={(e) => setDocTitle(e.target.value)}
                     placeholder="Ej. Criterios del Asesor de Mediación para Preguntas Circulares"
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-1.5 text-xs text-[#1B1C1A]"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                     required
                   />
                 </div>
@@ -691,7 +698,7 @@ export default function KnowledgeDrawer({ open, onClose }: KnowledgeDrawerProps)
                     value={docContent}
                     onChange={(e) => setDocContent(e.target.value)}
                     placeholder="Pega aquí resúmenes, artículos de la LGMASC, guiones o notas de tu cuaderno NotebookLM..."
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-xs text-[#1B1C1A]"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-base text-[#1B1C1A] sm:text-xs"
                     required
                   />
                 </div>

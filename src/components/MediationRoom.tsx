@@ -423,9 +423,6 @@ export default function MediationRoom({
   const [timerPaused, setTimerPaused] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  // Mobile responsive tab ("sala" vs "panel")
-  const [mobileView, setMobileView] = useState<"sala" | "panel">("sala");
-
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -1414,7 +1411,7 @@ export default function MediationRoom({
   };
 
   const renderRailContent = () => (
-    <div className="flex h-full flex-col justify-between gap-6 p-4">
+    <div className="flex h-full flex-col justify-between gap-6 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="flex flex-col gap-5 overflow-y-auto">
         {/* Exit & Case Identity */}
         <div className="flex flex-col gap-3">
@@ -1691,7 +1688,7 @@ export default function MediationRoom({
             <button
               type="button"
               onClick={() => setMobileRailOpen(true)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0] lg:hidden"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0] lg:hidden"
               aria-label="Abrir etapas y herramientas"
             >
               <Menu className="h-4 w-4" />
@@ -1699,8 +1696,17 @@ export default function MediationRoom({
 
             <button
               type="button"
+              onClick={() => toggleDrawerTab("termometro")}
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-[#5E1700]/25 bg-white px-2.5 font-mono text-[11px] font-semibold text-[#5E1700] tabular-nums lg:hidden"
+              aria-label={`Etapa ${currentStage}, avance ${currentStageProgress.pct}%. Abrir termómetro`}
+            >
+              E{currentStage} · {currentStageProgress.pct}%
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleTutorMode}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition sm:gap-1.5 sm:px-3 ${
+              className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition sm:h-auto sm:gap-1.5 sm:px-3 sm:py-1 ${
                 tutorMode
                   ? "border-[#006A63]/25 bg-[#D8F3EF] text-[#004D47] hover:bg-[#BCEBE4]"
                   : "border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB]"
@@ -1709,7 +1715,7 @@ export default function MediationRoom({
             >
               <GraduationCap className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Tutor: {tutorMode ? "ON" : "OFF"}</span>
-              <span className="sm:hidden">Tutor</span>
+              <span className="sr-only sm:hidden">Tutor</span>
             </button>
 
             <button
@@ -1747,7 +1753,7 @@ export default function MediationRoom({
               <button
                 type="button"
                 onClick={() => setShowSettingsMenu((v) => !v)}
-                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition sm:h-8 sm:w-8 ${
                   showSettingsMenu
                     ? "border-[#5E1700]/40 bg-white text-[#5E1700]"
                     : "border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
@@ -1766,7 +1772,7 @@ export default function MediationRoom({
                     onClick={() => setShowSettingsMenu(false)}
                     className="fixed inset-0 z-20 cursor-default"
                   />
-                  <div className="absolute left-0 top-10 z-30 w-72 rounded-xl border border-[#DFD9D4] bg-white p-3.5 shadow-lg">
+                  <div className="fixed inset-x-3 top-14 z-30 rounded-xl border border-[#DFD9D4] bg-white p-3.5 shadow-lg sm:absolute sm:inset-x-auto sm:left-0 sm:top-10 sm:w-72">
                     <div className="flex items-center justify-between border-b border-[#DFD9D4] pb-2">
                       <span className="text-xs font-semibold text-[#1B1C1A]">
                         Ajustes de audio y sala
@@ -1891,8 +1897,9 @@ export default function MediationRoom({
               <button
                 type="button"
                 onClick={() => setTimerPaused((p) => !p)}
-                className="ml-0.5 rounded p-0.5 hover:bg-[#EFEEEB]"
+                className="-my-2 -mr-1 ml-0.5 rounded p-2.5 hover:bg-[#EFEEEB] sm:my-0 sm:mr-0 sm:p-0.5"
                 title={timerPaused ? "Reanudar cronómetro" : "Pausar cronómetro"}
+                aria-label={timerPaused ? "Reanudar cronómetro" : "Pausar cronómetro"}
               >
                 {timerPaused ? (
                   <Play className="h-3 w-3" />
@@ -1914,7 +1921,7 @@ export default function MediationRoom({
                 isEvaluating ||
                 messages.filter((m) => m.sender === "mediator").length === 0
               }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#5E1700] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3.5 sm:text-xs"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#5E1700] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0 sm:px-3.5 sm:text-xs"
             >
               {isEvaluating ? (
                 <>
@@ -1959,7 +1966,7 @@ export default function MediationRoom({
 
             {/* Parties & Discreet Equity Bar */}
             <section aria-label="Partes" className="shrink-0 space-y-1.5 sm:space-y-2">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+              <div className="grid grid-cols-2 gap-1.5 sm:gap-3">
                 <AvatarCard
                   role="avatarA"
                   profile={mediationCase.avatarA}
@@ -2038,7 +2045,7 @@ export default function MediationRoom({
 
             {/* Active Caucus Banner */}
             {caucusTarget && (
-              <div className="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-[#00334F]/25 bg-[#E0EFF8] px-3.5 py-2 text-xs text-[#00334F]">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[#00334F]/25 bg-[#E0EFF8] px-3.5 py-2 text-xs text-[#00334F]">
                 <div className="flex items-center gap-2">
                   <Lock className="h-4 w-4 shrink-0" />
                   <span>
@@ -2213,8 +2220,9 @@ export default function MediationRoom({
                                 setTeachLesson("");
                                 setTeachFeedback(null);
                               }}
-                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[#55423D] transition hover:bg-white hover:text-[#00334F]"
+                              className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium text-[#55423D] transition hover:bg-white hover:text-[#00334F] sm:min-h-0 sm:min-w-0 sm:px-1.5 sm:py-0.5"
                               title="Enseñar o corregir a la IA sobre este turno"
+                              aria-label="Enseñar o corregir a la IA sobre este turno"
                             >
                               <Brain className="h-3 w-3" />
                               <span className="hidden sm:inline">
@@ -2229,8 +2237,9 @@ export default function MediationRoom({
                                   msg.content
                                 )
                               }
-                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[#55423D] transition hover:bg-white hover:text-[#006A63]"
+                              className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium text-[#55423D] transition hover:bg-white hover:text-[#006A63] sm:min-h-0 sm:min-w-0 sm:px-1.5 sm:py-0.5"
                               title="Reproducir voz de esta intervención"
+                              aria-label="Reproducir voz de esta intervención"
                             >
                               <Volume2 className="h-3.5 w-3.5" />
                               <span className="hidden sm:inline">Audio</span>
@@ -2452,7 +2461,7 @@ export default function MediationRoom({
             </div>
 
             {/* Voice-First Composer */}
-            <section className="shrink-0 rounded-xl border border-[#DFD9D4] bg-white p-2.5 sm:p-3">
+            <section className="shrink-0 rounded-xl border border-[#DFD9D4] bg-white p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:p-3">
               {/* Silence Hint Card (Modo Estándar) */}
               {difficulty === "estandar" &&
                 showSilenceHint &&
@@ -2518,9 +2527,16 @@ export default function MediationRoom({
                       }`}
                     />
                     <span>
-                      {mesaVivaActive
-                        ? "Mesa Viva: ON"
-                        : `Mesa Viva (${(silenceTriggerMs / 1000).toFixed(1)}s)`}
+                      {mesaVivaActive ? (
+                        "Mesa Viva: ON"
+                      ) : (
+                        <>
+                          Mesa Viva
+                          <span className="hidden sm:inline">
+                            {" "}({(silenceTriggerMs / 1000).toFixed(1)}s)
+                          </span>
+                        </>
+                      )}
                     </span>
                   </button>
 
@@ -2631,7 +2647,7 @@ export default function MediationRoom({
                   disabled={isSending || isEvaluating || isTranscribing}
                   placeholder="Escribe tu intervención…"
                   title="Presiona Enter para enviar"
-                  className="max-h-24 min-h-[40px] flex-1 resize-none rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3.5 py-2 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#5E1700] focus:bg-white focus:outline-none disabled:bg-[#F5F3F0]"
+                  className="max-h-24 min-h-[40px] flex-1 resize-none rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3.5 py-2 text-base text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#5E1700] focus:bg-white focus:outline-none disabled:bg-[#F5F3F0] sm:text-sm"
                 />
                 <button
                   type="button"
@@ -2648,14 +2664,15 @@ export default function MediationRoom({
                     isEvaluating ||
                     isTranscribing
                   }
-                  className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[#5E1700] px-4 text-xs font-semibold text-white transition hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-label="Enviar intervención"
+                  className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#5E1700] text-xs font-semibold text-white transition hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-50 sm:h-[40px] sm:w-auto sm:px-4"
                 >
                   {isSending || isTranscribing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Send className="h-3.5 w-3.5" />
+                    <Send className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                   )}
-                  <span>Enviar</span>
+                  <span className="hidden sm:inline">Enviar</span>
                 </button>
               </div>
             </section>
@@ -2664,19 +2681,26 @@ export default function MediationRoom({
           {/* On-Demand Right Drawer (or Pinned Panel on xl) */}
           {rightDrawerTab && (
             <>
-              {!drawerPinned && (
+              {!drawerPinned ? (
                 <button
                   type="button"
                   aria-label="Cerrar panel"
                   onClick={() => setRightDrawerTab(null)}
                   className="fixed inset-0 z-30 bg-[#1B1C1A]/20 backdrop-blur-[1px] xl:bg-[#1B1C1A]/15"
                 />
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Cerrar panel"
+                  onClick={() => setRightDrawerTab(null)}
+                  className="fixed inset-0 z-30 bg-[#1B1C1A]/20 backdrop-blur-[1px] xl:hidden"
+                />
               )}
               <aside
                 aria-label={drawerTitleMap[rightDrawerTab]}
                 className={`flex flex-col border-l border-[#DFD9D4] bg-white ${
                   drawerPinned
-                    ? "hidden h-full w-[420px] shrink-0 xl:flex"
+                    ? "fixed bottom-0 right-0 top-0 z-40 w-full max-w-[460px] shadow-xl xl:static xl:z-auto xl:h-full xl:w-[420px] xl:max-w-none xl:shrink-0 xl:shadow-none"
                     : "fixed bottom-0 right-0 top-0 z-40 w-full max-w-[460px] shadow-xl"
                 }`}
               >
@@ -2725,7 +2749,7 @@ export default function MediationRoom({
                   </div>
                 </header>
 
-                <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <div className="min-h-0 flex-1 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                   {rightDrawerTab === "termometro" ? (
                     <DamThermometer
                       checklist={activeChecklists.stage1}
@@ -2773,7 +2797,7 @@ export default function MediationRoom({
 
       {teachTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1C1A]/45 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[#DFD9D4] bg-white shadow-2xl">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DFD9D4] bg-white shadow-2xl">
             <div className="flex items-center justify-between rounded-t-2xl border-b border-[#DFD9D4] bg-[#F5F3F0] px-5 py-3.5">
               <div className="flex items-center gap-2">
                 <Brain className="h-4 w-4 text-[#00334F]" />
@@ -2849,7 +2873,7 @@ export default function MediationRoom({
                   <select
                     value={teachStage}
                     onChange={(e) => setTeachStage(Number(e.target.value))}
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                   >
                     <option value={0}>Todas las etapas</option>
                     <option value={1}>Etapa 1 · DAM</option>
@@ -2875,7 +2899,7 @@ export default function MediationRoom({
                           | "style_preference"
                       )
                     }
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                   >
                     <option value="avatar_correction">Corrección de Avatar</option>
                     <option value="evaluator_rule">Criterio Evaluador</option>
@@ -2893,7 +2917,7 @@ export default function MediationRoom({
                   type="text"
                   value={teachTitle}
                   onChange={(e) => setTeachTitle(e.target.value)}
-                  className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-1.5 text-xs text-[#1B1C1A]"
+                  className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-1.5 text-base text-[#1B1C1A] sm:text-xs"
                   required
                 />
               </div>
@@ -2907,7 +2931,7 @@ export default function MediationRoom({
                   value={teachLesson}
                   onChange={(e) => setTeachLesson(e.target.value)}
                   placeholder="Ej. En DAM 1.1.3 solo responde sobre el tráfico brevemente y no cuentes todavía el conflicto."
-                  className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-xs text-[#1B1C1A]"
+                  className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-base text-[#1B1C1A] sm:text-xs"
                   required
                 />
               </div>

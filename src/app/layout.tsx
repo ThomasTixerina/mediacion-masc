@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DM_Sans, Fraunces, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -27,6 +27,13 @@ export const metadata: Metadata = {
   title: "Simulador MASC México | Entrenamiento en Mediación LGMASC",
   description:
     "Simulador web de entrenamiento práctico para Personas Facilitadoras en México conforme a la Ley General de Mecanismos Alternativos de Solución de Controversias (LGMASC) y Rúbrica Oficial de 20 Criterios.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#FBF9F6",
 };
 
 export default function RootLayout({

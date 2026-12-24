@@ -139,7 +139,7 @@ function LoginFormContent() {
           <div className="rounded-2xl border border-[#B45309]/30 bg-white p-6 shadow-xs">
             <div className="flex items-start gap-3">
               <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
-              <div className="text-xs leading-relaxed text-[#55423D]">
+              <div className="min-w-0 flex-1 text-xs leading-relaxed text-[#55423D]">
                 <h2 className="font-display text-base font-semibold text-[#1B1C1A]">
                   Configuración de Supabase Auth pendiente
                 </h2>
@@ -151,7 +151,7 @@ function LoginFormContent() {
                   </code>{" "}
                   y reinicia el servidor:
                 </p>
-                <pre className="mt-3 overflow-x-auto rounded-xl border border-[#DFD9D4] bg-[#F5F3F0] p-3 font-mono text-[11px] text-[#004D47]">
+                <pre className="mt-3 overflow-x-auto rounded-xl border border-[#DFD9D4] bg-[#F5F3F0] p-3 font-mono text-[11px] break-all whitespace-pre-wrap text-[#004D47]">
 {`NEXT_PUBLIC_SUPABASE_URL=https://TU-PROYECTO.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                 </pre>
@@ -178,7 +178,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                   setErrorMsg(null);
                   setSuccessMsg(null);
                 }}
-                className={`rounded-lg py-2 transition ${
+                className={`rounded-lg py-2.5 transition ${
                   mode === "login"
                     ? "bg-white text-[#5E1700] shadow-2xs ring-1 ring-[#DFD9D4]"
                     : "text-[#55423D] hover:text-[#1B1C1A]"
@@ -193,7 +193,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                   setErrorMsg(null);
                   setSuccessMsg(null);
                 }}
-                className={`rounded-lg py-2 transition ${
+                className={`rounded-lg py-2.5 transition ${
                   mode === "signup"
                     ? "bg-white text-[#5E1700] shadow-2xs ring-1 ring-[#DFD9D4]"
                     : "text-[#55423D] hover:text-[#1B1C1A]"
@@ -208,7 +208,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                   setErrorMsg(null);
                   setSuccessMsg(null);
                 }}
-                className={`rounded-lg py-2 transition ${
+                className={`rounded-lg py-2.5 transition ${
                   mode === "magic"
                     ? "bg-white text-[#5E1700] shadow-2xs ring-1 ring-[#DFD9D4]"
                     : "text-[#55423D] hover:text-[#1B1C1A]"
@@ -229,7 +229,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Ej. María González"
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3.5 py-2.5 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3.5 py-2.5 text-base text-[#1B1C1A] placeholder:text-[#7A655F] sm:text-sm focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                   />
                 </div>
               )}
@@ -247,7 +247,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="tu@correo.com"
-                    className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] py-2.5 pr-3.5 pl-9 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] py-2.5 pr-3.5 pl-9 text-base text-[#1B1C1A] sm:text-sm placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                   />
                 </div>
               </div>
@@ -269,7 +269,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Mínimo 6 caracteres"
-                      className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] py-2.5 pr-3.5 pl-9 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
+                      className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] py-2.5 pr-3.5 pl-9 text-base text-[#1B1C1A] sm:text-sm placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                     />
                   </div>
                 </div>

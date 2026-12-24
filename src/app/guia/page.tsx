@@ -166,7 +166,7 @@ export default function GuiaPasoAPasoPage() {
   return (
     <div className="min-h-screen bg-[#FBF9F6] text-[#1B1C1A]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-[#DFD9D4] bg-white/95 backdrop-blur-xs">
+      <header className="bg-white">
         <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -174,7 +174,7 @@ export default function GuiaPasoAPasoPage() {
                 <BookOpen className="h-3.5 w-3.5" />
                 Guía Paso a Paso · Examen Práctico PJNL (LGMASC)
               </div>
-              <h1 className="mt-1.5 font-display text-xl font-semibold tracking-tight text-[#1B1C1A] sm:text-2xl">
+              <h1 className="mt-1.5 font-display text-lg font-semibold tracking-tight text-[#1B1C1A] sm:text-2xl">
                 Apuntador Externo de Mediación (Etapas 1–6 + Caucus + Rúbrica)
               </h1>
             </div>
@@ -213,12 +213,17 @@ export default function GuiaPasoAPasoPage() {
             )}
           </div>
 
-          {/* Primary Tabs */}
-          <nav className="mt-4 flex flex-wrap gap-2">
+        </div>
+      </header>
+
+      {/* Sticky compact tabs */}
+      <div className="sticky top-0 z-20 border-b border-[#DFD9D4] bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <nav className="-mx-1 flex gap-2 overflow-x-auto px-1 py-2.5">
             <button
               type="button"
               onClick={() => setActiveTab("etapas")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                 activeTab === "etapas"
                   ? "bg-[#5E1700] text-white"
                   : "border border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
@@ -230,7 +235,7 @@ export default function GuiaPasoAPasoPage() {
             <button
               type="button"
               onClick={() => setActiveTab("caucus")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                 activeTab === "caucus"
                   ? "bg-[#00334F] text-white"
                   : "border border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
@@ -242,7 +247,7 @@ export default function GuiaPasoAPasoPage() {
             <button
               type="button"
               onClick={() => setActiveTab("rubrica")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                 activeTab === "rubrica"
                   ? "bg-[#006A63] text-white"
                   : "border border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
@@ -253,7 +258,7 @@ export default function GuiaPasoAPasoPage() {
             </button>
           </nav>
         </div>
-      </header>
+      </div>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
         {/* Highlighted Live Next Step */}

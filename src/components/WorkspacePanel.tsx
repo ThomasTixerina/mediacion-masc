@@ -781,31 +781,34 @@ export default function WorkspacePanel({
           </div>
 
           <form onSubmit={handleAddInteres} className="space-y-1.5">
-            <div className="flex gap-1.5">
+            <div className="flex flex-col gap-1.5 sm:flex-row">
               <select
                 value={newInteresParte}
                 onChange={(e) =>
                   setNewInteresParte(e.target.value as InteresItem["parte"])
                 }
-                className="rounded-lg border border-[#DFD9D4] bg-white px-2 py-1.5 text-xs font-semibold text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                className="rounded-lg border border-[#DFD9D4] bg-white px-2 py-1.5 text-base font-semibold text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
               >
                 <option value="avatarA">Parte A ({firstNameA})</option>
                 <option value="avatarB">Parte B ({firstNameB})</option>
                 <option value="comun">Comunes</option>
               </select>
+              <div className="flex flex-1 gap-1.5">
               <input
                 type="text"
                 value={newInteresTexto}
                 onChange={(e) => setNewInteresTexto(e.target.value)}
                 placeholder="Ej. Certeza financiera, tranquilidad en horarios..."
-                className="flex-1 rounded-lg border border-[#DFD9D4] px-2.5 py-1.5 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg border border-[#DFD9D4] px-2.5 py-1.5 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
               />
               <button
                 type="submit"
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#5E1700] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#7C2D12]"
+                aria-label="Agregar interés"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#5E1700] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7C2D12] sm:px-2.5"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
+              </div>
             </div>
           </form>
 
@@ -906,15 +909,15 @@ export default function WorkspacePanel({
               value={newTema}
               onChange={(e) => setNewTema(e.target.value)}
               placeholder="Ej. Comunicación y avisos para entregas..."
-              className="w-full rounded-lg border border-[#DFD9D4] px-3 py-2 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+              className="w-full rounded-lg border border-[#DFD9D4] px-3 py-2 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
             />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
               <select
                 value={newComplejidad}
                 onChange={(e) =>
                   setNewComplejidad(e.target.value as AgendaItem["complejidad"])
                 }
-                className="flex-1 rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:flex-1 sm:text-xs"
               >
                 <option value="baja">Complejidad Baja (iniciar aquí)</option>
                 <option value="media">Complejidad Media</option>
@@ -922,7 +925,7 @@ export default function WorkspacePanel({
               </select>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-lg bg-[#5E1700] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7C2D12]"
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#5E1700] px-3 py-2 text-xs font-semibold text-white hover:bg-[#7C2D12] sm:py-1.5"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Agregar
@@ -966,7 +969,7 @@ export default function WorkspacePanel({
                         type="button"
                         onClick={() => handleMoveAgendaItem(idx, -1)}
                         disabled={idx === 0}
-                        className="rounded border border-[#DFD9D4] bg-white p-0.5 text-[#55423D] hover:bg-[#F5F3F0] disabled:opacity-30"
+                        className="rounded border border-[#DFD9D4] bg-white p-1.5 text-[#55423D] hover:bg-[#F5F3F0] disabled:opacity-30 sm:p-0.5"
                         aria-label="Subir tema"
                       >
                         <ArrowUp className="h-3 w-3" />
@@ -975,7 +978,7 @@ export default function WorkspacePanel({
                         type="button"
                         onClick={() => handleMoveAgendaItem(idx, 1)}
                         disabled={idx === rotafolio.agendaItems.length - 1}
-                        className="rounded border border-[#DFD9D4] bg-white p-0.5 text-[#55423D] hover:bg-[#F5F3F0] disabled:opacity-30"
+                        className="rounded border border-[#DFD9D4] bg-white p-1.5 text-[#55423D] hover:bg-[#F5F3F0] disabled:opacity-30 sm:p-0.5"
                         aria-label="Bajar tema"
                       >
                         <ArrowDown className="h-3 w-3" />
@@ -983,7 +986,7 @@ export default function WorkspacePanel({
                       <button
                         type="button"
                         onClick={() => handleRemoveAgendaItem(item.id)}
-                        className="ml-0.5 text-[#7A655F] hover:text-red-600"
+                        className="ml-0.5 p-1.5 text-[#7A655F] hover:text-red-600 sm:p-0"
                         aria-label="Eliminar tema"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1000,7 +1003,7 @@ export default function WorkspacePanel({
                             validadoA: e.target.checked,
                           })
                         }
-                        className="h-3 w-3 accent-emerald-600"
+                        className="h-4 w-4 accent-emerald-600 sm:h-3 sm:w-3"
                       />
                       Validado A
                     </label>
@@ -1013,7 +1016,7 @@ export default function WorkspacePanel({
                             validadoB: e.target.checked,
                           })
                         }
-                        className="h-3 w-3 accent-emerald-600"
+                        className="h-4 w-4 accent-emerald-600 sm:h-3 sm:w-3"
                       />
                       Validado B
                     </label>
@@ -1059,7 +1062,7 @@ export default function WorkspacePanel({
                 <select
                   value={newOptionTemaId}
                   onChange={(e) => setNewOptionTemaId(e.target.value)}
-                  className="rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                  className="rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
                 >
                   {rotafolio.agendaItems.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -1073,7 +1076,7 @@ export default function WorkspacePanel({
                   value={newOptionCustomTema}
                   onChange={(e) => setNewOptionCustomTema(e.target.value)}
                   placeholder="Tema (ej. Esquema de pagos)"
-                  className="rounded-lg border border-[#DFD9D4] px-2.5 py-1.5 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                  className="rounded-lg border border-[#DFD9D4] px-2.5 py-1.5 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
                 />
               )}
               <select
@@ -1085,7 +1088,7 @@ export default function WorkspacePanel({
                     >
                   )
                 }
-                className="rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                className="rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base font-semibold text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
               >
                 <option value="avatarA">Propuesta por Parte A ({firstNameA})</option>
                 <option value="avatarB">Propuesta por Parte B ({firstNameB})</option>
@@ -1098,11 +1101,11 @@ export default function WorkspacePanel({
                 value={newOptionText}
                 onChange={(e) => setNewOptionText(e.target.value)}
                 placeholder="Nueva alternativa neutral generada por las partes..."
-                className="flex-1 rounded-lg border border-[#DFD9D4] px-3 py-1.5 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg border border-[#DFD9D4] px-3 py-1.5 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-lg bg-[#006A63] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#006A63]"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#006A63] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00524C]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Añadir
@@ -1111,6 +1114,11 @@ export default function WorkspacePanel({
           </form>
 
           <div className="mt-3 overflow-x-auto">
+            {optionGroups.length > 0 && (
+              <p className="mb-1.5 text-[10px] font-medium text-[#7A655F] sm:hidden">
+                ↔ Desliza horizontalmente para ver todas las columnas
+              </p>
+            )}
             {optionGroups.length === 0 ? (
               <p className="rounded-lg border border-dashed border-[#DFD9D4] p-3 text-center text-xs text-[#7A655F]">
                 Registra aquí las opciones de la lluvia de ideas.
@@ -1254,7 +1262,7 @@ export default function WorkspacePanel({
               value={newAcuerdoTema}
               onChange={(e) => setNewAcuerdoTema(e.target.value)}
               placeholder="Tema o fila nueva de acuerdos..."
-              className="flex-1 rounded-lg border border-[#DFD9D4] px-3 py-1.5 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+              className="flex-1 rounded-lg border border-[#DFD9D4] px-3 py-1.5 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
             />
             <button
               type="submit"
@@ -1271,6 +1279,9 @@ export default function WorkspacePanel({
             </p>
           ) : (
             <div className="overflow-x-auto">
+              <p className="mb-1.5 text-[10px] font-medium text-[#7A655F] sm:hidden">
+                ↔ Desliza horizontalmente para ver todas las columnas
+              </p>
               <table className="w-full min-w-[560px] border-collapse overflow-hidden rounded-lg border border-[#DFD9D4] text-[11px]">
                 <thead>
                   <tr className="bg-slate-800 text-left text-[10px] font-bold tracking-wide text-white uppercase">
@@ -1505,7 +1516,7 @@ export default function WorkspacePanel({
                         return (
                           <div
                             key={party}
-                            className="rounded border border-[#00334F]/20/80 bg-white p-2"
+                            className="rounded border border-[#00334F]/20 bg-white p-2"
                           >
                             <p className="font-semibold text-[#1B1C1A]">
                               {label}{" "}
@@ -1810,7 +1821,7 @@ export default function WorkspacePanel({
                         })
                       }
                       placeholder="Anota los temas que quedaron sin resolver o para una sesión posterior..."
-                      className="w-full rounded border border-[#B45309]/25 bg-white p-2 text-xs text-[#1B1C1A] focus:border-amber-600 focus:outline-none"
+                      className="w-full rounded border border-[#B45309]/25 bg-white p-2 text-base text-[#1B1C1A] sm:text-xs focus:border-amber-600 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -1827,7 +1838,7 @@ export default function WorkspacePanel({
                         })
                       }
                       placeholder="Sin revelar confidencias ni culpar a ninguna parte..."
-                      className="w-full rounded border border-[#B45309]/25 bg-white p-2 text-xs text-[#1B1C1A] focus:border-amber-600 focus:outline-none"
+                      className="w-full rounded border border-[#B45309]/25 bg-white p-2 text-base text-[#1B1C1A] sm:text-xs focus:border-amber-600 focus:outline-none"
                     />
                   </div>
                   <label className="flex cursor-pointer items-center gap-2 font-semibold text-amber-950">
@@ -1862,7 +1873,7 @@ export default function WorkspacePanel({
                     })
                   }
                   placeholder={`Manifiestan ${mediationCase.avatarA.nombre} y ${mediationCase.avatarB.nombre} que acuden de forma voluntaria, libre de coacción, conforme a la LGMASC...`}
-                  className="w-full rounded-lg border border-[#DFD9D4] p-2.5 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                  className="w-full rounded-lg border border-[#DFD9D4] p-2.5 text-base text-[#1B1C1A] focus:border-[#006A63] focus:outline-none sm:text-xs"
                 />
               </div>
 
@@ -1915,7 +1926,7 @@ export default function WorkspacePanel({
                             handleUpdateClause(clausula.id, "que", e.target.value)
                           }
                           placeholder="QUÉ: Compromiso concreto y medible"
-                          className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs focus:border-[#006A63] focus:outline-none"
+                          className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base sm:text-xs focus:border-[#006A63] focus:outline-none"
                         />
                         <div className="grid grid-cols-2 gap-2">
                           <input
@@ -1929,7 +1940,7 @@ export default function WorkspacePanel({
                               )
                             }
                             placeholder="QUIÉN: Responsable"
-                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs focus:border-[#006A63] focus:outline-none"
+                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base sm:text-xs focus:border-[#006A63] focus:outline-none"
                           />
                           <input
                             type="text"
@@ -1942,7 +1953,7 @@ export default function WorkspacePanel({
                               )
                             }
                             placeholder="CUÁNDO: Fecha / periodicidad"
-                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs focus:border-[#006A63] focus:outline-none"
+                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base sm:text-xs focus:border-[#006A63] focus:outline-none"
                           />
                         </div>
                         <div className="grid grid-cols-2 gap-2">
@@ -1957,7 +1968,7 @@ export default function WorkspacePanel({
                               )
                             }
                             placeholder="CÓMO: Medio / cuenta / forma"
-                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs focus:border-[#006A63] focus:outline-none"
+                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base sm:text-xs focus:border-[#006A63] focus:outline-none"
                           />
                           <input
                             type="text"
@@ -1970,7 +1981,7 @@ export default function WorkspacePanel({
                               )
                             }
                             placeholder="DÓNDE: Lugar / banco / canal"
-                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs focus:border-[#006A63] focus:outline-none"
+                            className="w-full rounded border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-base sm:text-xs focus:border-[#006A63] focus:outline-none"
                           />
                         </div>
                       </div>
@@ -1993,7 +2004,7 @@ export default function WorkspacePanel({
                       })
                     }
                     placeholder="Ej. En caso de retraso por causa justificada, se avisará con 24 h de anticipación y se reagendará en 48 h o se regresará a mediación..."
-                    className="w-full rounded-lg border border-[#006A63]/20 bg-white p-2 text-xs text-[#1B1C1A] focus:border-[#006A63] focus:outline-none"
+                    className="w-full rounded-lg border border-[#006A63]/20 bg-white p-2 text-base text-[#1B1C1A] sm:text-xs focus:border-[#006A63] focus:outline-none"
                   />
                 </div>
               </div>
@@ -2016,7 +2027,7 @@ export default function WorkspacePanel({
                     })
                   }
                   placeholder="Ej. Ambas partes procurarán comunicarse con respeto y evitar descalificaciones..."
-                  className="w-full rounded-lg border border-[#DFD9D4] bg-white p-2 text-xs text-[#1B1C1A] focus:border-slate-500 focus:outline-none"
+                  className="w-full rounded-lg border border-[#DFD9D4] bg-white p-2 text-base text-[#1B1C1A] sm:text-xs focus:border-slate-500 focus:outline-none"
                 />
               </div>
 
@@ -2119,7 +2130,7 @@ export default function WorkspacePanel({
       {/* Modal Expandir Pizarrón */}
       {isBoardExpanded && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1C1A]/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1C1A]/45 p-2 backdrop-blur-xs sm:p-4"
           onClick={() => setIsBoardExpanded(false)}
           role="dialog"
           aria-modal="true"
@@ -2145,7 +2156,7 @@ export default function WorkspacePanel({
                 Cerrar (Esc)
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-3 sm:p-5">
               {renderRotafolioContent(true)}
             </div>
           </div>

@@ -449,7 +449,7 @@ export default function EvaluationReport({
             {CRITERION_5_SUBITEMS.map((sub) => (
               <div
                 key={sub.code}
-                className="flex items-start gap-2 rounded-lg border border-[#006A63]/20/70 bg-white/80 px-2.5 py-1.5 text-[11px] text-[#004D47]"
+                className="flex items-start gap-2 rounded-lg border border-[#006A63]/20 bg-white/80 px-2.5 py-1.5 text-[11px] text-[#004D47]"
               >
                 <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#D8F3EF] text-[10px] font-bold text-[#004D47]">
                   {sub.code}
@@ -506,7 +506,7 @@ export default function EvaluationReport({
                 const isSaving = savingRagKey === ragKey;
                 const isSaved = Boolean(savedRagKeys[ragKey]);
                 return (
-                  <li key={idx} className="flex items-start justify-between gap-2">
+                  <li key={idx} className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex items-start gap-2">
                       <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#006A63]" />
                       <span>{item}</span>
@@ -522,7 +522,7 @@ export default function EvaluationReport({
                           item
                         )
                       }
-                      className={`print:hidden inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
+                      className={`print:hidden inline-flex shrink-0 items-center gap-1 self-start rounded-md border px-2 py-1 text-[10px] font-semibold transition sm:py-0.5 ${
                         isSaved
                           ? "border-[#006A63]/20 bg-[#D8F3EF] text-[#006A63]"
                           : "border-[#DFD9D4] bg-[#FBF9F6] text-[#55423D] hover:border-indigo-300 hover:bg-[#E0EFF8] hover:text-[#00334F]"
@@ -554,9 +554,9 @@ export default function EvaluationReport({
                 const isSaving = savingRagKey === ragKey;
                 const isSaved = Boolean(savedRagKeys[ragKey]);
                 return (
-                  <li key={idx} className="flex items-start justify-between gap-2">
+                  <li key={idx} className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FEF3C7]0" />
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#B45309]" />
                       <span>{item}</span>
                     </div>
                     <button
@@ -570,7 +570,7 @@ export default function EvaluationReport({
                           item
                         )
                       }
-                      className={`print:hidden inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
+                      className={`print:hidden inline-flex shrink-0 items-center gap-1 self-start rounded-md border px-2 py-1 text-[10px] font-semibold transition sm:py-0.5 ${
                         isSaved
                           ? "border-[#006A63]/20 bg-[#D8F3EF] text-[#006A63]"
                           : "border-[#DFD9D4] bg-[#FBF9F6] text-[#55423D] hover:border-indigo-300 hover:bg-[#E0EFF8] hover:text-[#00334F]"
@@ -611,7 +611,49 @@ export default function EvaluationReport({
             </h2>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile stacked cards */}
+          <div className="space-y-2.5 p-3 md:hidden print:hidden">
+            {OFFICIAL_RUBRIC_CRITERIA.map((def) => {
+              const res = evaluation.criterios.find((c) => c.id === def.id);
+              const score = res?.score ?? (def.isSelfAssessed ? 4 : 0);
+              return (
+                <div
+                  key={def.id}
+                  className="rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] p-3 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#1B1C1A]">
+                        <span className="mr-1 font-mono text-[#55423D]">
+                          {def.id}.
+                        </span>
+                        {def.nombre}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#55423D]">
+                        {def.categoria}
+                        {def.isSelfAssessed && " · Autoevaluación"}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getScoreBadgeClasses(score)}`}
+                    >
+                      {SCORE_LABELS[String(score)] ?? String(score)}
+                    </span>
+                  </div>
+                  <p className="mt-2 leading-relaxed text-[#1B1C1A]">
+                    {res?.observacion ?? "Sin observación."}
+                  </p>
+                  {res?.evidencia && (
+                    <p className="mt-1 text-[11px] italic text-[#55423D]">
+                      Evidencia: {res.evidencia}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden overflow-x-auto md:block print:block">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#DFD9D4] bg-[#FBF9F6] text-[11px] font-bold text-[#55423D] uppercase">

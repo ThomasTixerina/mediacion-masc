@@ -370,8 +370,8 @@ export default function Lobby({
             >
               <SlidersHorizontal className="h-3.5 w-3.5 text-[#55423D]" />
               <span>Configuración avanzada</span>
-              <span className="hidden rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#55423D] ring-1 ring-[#DFD9D4] sm:inline">
-                {institutionMode === "publico" ? "Público" : "Privado"} · Desde E{initialStage}
+              <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#55423D] ring-1 ring-[#DFD9D4]">
+                {institutionMode === "publico" ? "Público" : "Privado"} · Inicia en Etapa {initialStage}
                 {noAgreementScenario ? " · Difícil" : ""}
               </span>
               {showAdvancedConfig ? (
@@ -814,7 +814,7 @@ export default function Lobby({
                   value={rawCaseText}
                   onChange={(e) => setRawCaseText(e.target.value)}
                   placeholder="Ej.: Dos hermanos heredaron una casa en Guadalajara. Uno quiere venderla ya porque tiene deudas médicas y el otro vive ahí con su familia y no quiere salirse..."
-                  className="w-full rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3 text-xs text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
+                  className="w-full rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3 text-base text-[#1B1C1A] sm:text-xs placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                 />
               </div>
 

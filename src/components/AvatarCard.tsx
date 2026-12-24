@@ -108,27 +108,43 @@ export default function AvatarCard({
               : "border-[#DFD9D4] hover:border-[#89726C]/60"
       }`}
     >
-      <div className="flex items-center justify-between gap-2 sm:gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <ProceduralAvatar
-            seed={resolvedSeed}
-            role={role}
-            genero={profile.genero}
-            edad={profile.edad}
-            emocion={state.emocion}
-            estres={state.estres}
-            isSpeaking={isSpeaking}
-            size="md"
-            alt={`Avatar de ${profile.nombre}`}
-          />
+          <div className="shrink-0 sm:hidden">
+            <ProceduralAvatar
+              seed={resolvedSeed}
+              role={role}
+              genero={profile.genero}
+              edad={profile.edad}
+              emocion={state.emocion}
+              estres={state.estres}
+              isSpeaking={isSpeaking}
+              size="sm"
+              alt={`Avatar de ${profile.nombre}`}
+            />
+          </div>
+          <div className="hidden shrink-0 sm:block">
+            <ProceduralAvatar
+              seed={resolvedSeed}
+              role={role}
+              genero={profile.genero}
+              edad={profile.edad}
+              emocion={state.emocion}
+              estres={state.estres}
+              isSpeaking={isSpeaking}
+              size="md"
+              alt={`Avatar de ${profile.nombre}`}
+            />
+          </div>
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <h3 className="truncate text-[13px] font-semibold text-[#1B1C1A] sm:text-sm">
-                {profile.nombre}
+                <span className="sm:hidden">{profile.nombre.split(" ")[0]}</span>
+                <span className="hidden sm:inline">{profile.nombre}</span>
               </h3>
               <span
-                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${palette.badge}`}
+                className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold sm:px-2 ${palette.badge}`}
               >
                 {emotionText}
               </span>
@@ -136,11 +152,11 @@ export default function AvatarCard({
 
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-[#55423D]">
               <span
-                className="truncate"
+                className="truncate lg:line-clamp-2 lg:whitespace-normal"
                 title={`${role === "avatarA" ? "Parte A" : "Parte B"} · ${profile.ocupacion}`}
               >
-                {role === "avatarA" ? "Parte A" : "Parte B"} ·{" "}
-                {profile.ocupacion}
+                {role === "avatarA" ? "Parte A" : "Parte B"}
+                <span className="hidden sm:inline"> · {profile.ocupacion}</span>
               </span>
               <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#7A655F]">
                 · {participationPct}%
@@ -169,7 +185,7 @@ export default function AvatarCard({
             type="button"
             onClick={onSelectDirect}
             disabled={disabled || isExcludedByCaucus}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-md border transition ${
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition sm:h-7 sm:w-7 ${
               isSelectedRecipient && !isExcludedByCaucus
                 ? "border-[#006A63] bg-[#006A63] text-white"
                 : "border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
@@ -184,7 +200,7 @@ export default function AvatarCard({
             type="button"
             onClick={onToggleCaucus}
             disabled={disabled}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
+            className={`inline-flex min-h-9 flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition sm:min-h-7 sm:flex-none ${
               isInCaucusWithThis
                 ? "border-[#00334F] bg-[#00334F] text-white hover:bg-[#00446A]"
                 : "border-[#DFD9D4] bg-[#F5F3F0] text-[#1B1C1A] hover:bg-[#E0EFF8] hover:text-[#00334F]"

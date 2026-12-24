@@ -207,7 +207,7 @@ export default function HistoryView({
             {stats.total > 0 && (
               <div>
                 {confirmClearAll ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-[#BA1A1A]/30 bg-[#FFDAD6] px-3 py-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#BA1A1A]/30 bg-[#FFDAD6] px-3 py-1.5 text-xs">
                     <span className="font-medium text-[#93000A]">
                       ¿Borrar todo el historial?
                     </span>
@@ -406,7 +406,7 @@ export default function HistoryView({
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 {(
                   [
                     { key: "all", label: "Todos" },
@@ -610,8 +610,8 @@ export default function HistoryView({
 
       {/* Read-Only Session Inspector Modal (Transcript + Rotafolio + Convenio) */}
       {inspectSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1C1A]/45 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#DFD9D4] bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1C1A]/45 p-2 backdrop-blur-xs sm:p-4">
+          <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#DFD9D4] bg-white shadow-xl">
             <div className="flex items-center justify-between gap-3 border-b border-[#DFD9D4] bg-[#F5F3F0] px-5 py-4">
               <div className="min-w-0">
                 <p className="text-[10px] font-semibold tracking-wider text-[#006A63] uppercase">
@@ -642,7 +642,8 @@ export default function HistoryView({
                 }`}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                Transcripción ({inspectSession.messages.length})
+                <span className="sm:hidden">Chat</span>
+                <span className="hidden sm:inline">Transcripción</span> ({inspectSession.messages.length})
               </button>
               <button
                 type="button"
@@ -666,12 +667,13 @@ export default function HistoryView({
                 }`}
               >
                 <FileSignature className="h-3.5 w-3.5" />
-                Borrador de Convenio
+                <span className="sm:hidden">Convenio</span>
+                <span className="hidden sm:inline">Borrador de Convenio</span>
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-5">
               {inspectTab === "transcripcion" && (
                 <div className="space-y-3">
                   {inspectSession.messages.length === 0 ? (

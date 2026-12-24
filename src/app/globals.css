@@ -11,6 +11,8 @@
   body {
     background-color: #fbf9f6;
     color: #1b1c1a;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
   }
 
   ::selection {
