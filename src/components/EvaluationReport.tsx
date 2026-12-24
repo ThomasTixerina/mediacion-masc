@@ -21,6 +21,7 @@ import {
 import {
   ALLOWED_NUMERIC_SCORES,
   calculateRubricScore,
+  CRITERION_5_SUBITEMS,
   OFFICIAL_RUBRIC_CRITERIA,
   SCORE_LABELS,
 } from "@/lib/rubric";
@@ -29,16 +30,27 @@ import type {
   ConvenioState,
   Difficulty,
   EvaluationReportData,
+  InitialStage,
+  InstitutionMode,
   MediationCase,
   RotafolioState,
   RubricNumericScore,
 } from "@/types/mediation";
+
+type RagLearningKind =
+  | "rubric_note"
+  | "evaluator_rule"
+  | "avatar_correction"
+  | "style_preference";
 
 interface EvaluationReportProps {
   mediationCase: MediationCase;
   difficulty: Difficulty;
   elapsedSeconds: number;
   evaluation: EvaluationReportData;
+  institutionMode?: InstitutionMode;
+  initialStage?: InitialStage;
+  noAgreementScenario?: boolean;
   messages?: ChatMessage[];
   rotafolio?: RotafolioState;
   convenio?: ConvenioState;
@@ -49,10 +61,10 @@ interface EvaluationReportProps {
 }
 
 function getScoreBadgeClasses(score: number | "N/A"): string {
-  if (score === "N/A") return "bg-slate-100 text-slate-600 border-slate-200";
-  if (score === 5) return "bg-emerald-100 text-emerald-800 border-emerald-300";
+  if (score === "N/A") return "bg-[#F5F3F0] text-[#55423D] border-[#DFD9D4]";
+  if (score === 5) return "bg-[#D8F3EF] text-[#004D47] border-[#006A63]/30";
   if (score === 4) return "bg-teal-50 text-teal-800 border-teal-200";
-  if (score === 1) return "bg-amber-100 text-amber-800 border-amber-300";
+  if (score === 1) return "bg-[#FEF3C7] text-[#78350F] border-amber-300";
   return "bg-red-100 text-red-800 border-red-300";
 }
 
@@ -61,6 +73,9 @@ export default function EvaluationReport({
   difficulty,
   elapsedSeconds,
   evaluation,
+  institutionMode,
+  initialStage = 1,
+  noAgreementScenario = false,
   messages = [],
   rotafolio,
   convenio,
@@ -73,10 +88,11 @@ export default function EvaluationReport({
   const [savingRagKey, setSavingRagKey] = useState<string | null>(null);
   const [savedRagKeys, setSavedRagKeys] = useState<Record<string, boolean>>({});
   const [ragError, setRagError] = useState<string | null>(null);
+  const [ragKind, setRagKind] = useState<RagLearningKind>("rubric_note");
 
   const handleSaveItemToRag = async (
     key: string,
-    kind: "evaluator_rule" | "avatar_correction",
+    kind: RagLearningKind,
     title: string,
     lesson: string
   ) => {
@@ -138,7 +154,7 @@ export default function EvaluationReport({
   const secs = elapsedSeconds % 60;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] py-6 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#FBF9F6] px-4 py-6 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl space-y-6">
         {/* Top Action Bar (Hidden on Print) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
@@ -146,26 +162,26 @@ export default function EvaluationReport({
             <button
               type="button"
               onClick={onOpenHistory}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
             >
-              <BarChart3 className="h-4 w-4 text-emerald-700" />
+              <BarChart3 className="h-4 w-4 text-[#006A63]" />
               Historial y Avances
             </button>
             <button
               type="button"
               onClick={onRepeatCaseFromScratch}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-2xs hover:bg-emerald-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#006A63]/25 bg-[#D8F3EF] px-3.5 py-2 text-xs font-semibold text-[#004D47] hover:bg-[#BCEBE4]"
             >
               <RotateCcw className="h-4 w-4" />
-              Practicar este caso desde cero
+              Practicar desde cero
             </button>
             <button
               type="button"
               onClick={onNewSimulation}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
             >
-              <Home className="h-4 w-4" />
-              Ir al Lobby
+              <Home className="h-4 w-4 text-[#55423D]" />
+              Lobby
             </button>
           </div>
 
@@ -174,17 +190,17 @@ export default function EvaluationReport({
               <button
                 type="button"
                 onClick={() => setShowArchive((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
               >
                 {showArchive ? (
                   <>
-                    <EyeOff className="h-4 w-4" />
+                    <EyeOff className="h-4 w-4 text-[#55423D]" />
                     Ocultar transcripción
                   </>
                 ) : (
                   <>
-                    <Eye className="h-4 w-4" />
-                    Ver transcripción guardada
+                    <Eye className="h-4 w-4 text-[#55423D]" />
+                    Ver transcripción
                   </>
                 )}
               </button>
@@ -192,7 +208,7 @@ export default function EvaluationReport({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-slate-800"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#5E1700] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7C2D12]"
             >
               <Printer className="h-4 w-4" />
               Exportar / Imprimir PDF
@@ -201,17 +217,17 @@ export default function EvaluationReport({
         </div>
 
         {/* Archived Notice Banner */}
-        <div className="no-print flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 shadow-2xs">
+        <div className="no-print flex items-center justify-between gap-3 rounded-xl border border-[#DFD9D4] bg-white px-4 py-2.5 text-xs text-[#55423D]">
           <span>
-            <strong className="text-slate-900">Sesión archivada en tu Historial.</strong>{" "}
+            <strong className="text-[#1B1C1A]">Sesión archivada en tu Historial.</strong>{" "}
             La sala fue reiniciada automáticamente para que puedas volver a practicar este caso desde cero cuando quieras.
           </span>
         </div>
 
         {/* Optional Read-Only Archived Transcript & Docs Panel */}
         {showArchive && (
-          <div className="no-print space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <h2 className="text-sm font-bold text-slate-900">
+          <div className="no-print space-y-4 rounded-2xl border border-[#DFD9D4] bg-white p-5 shadow-2xs">
+            <h2 className="text-sm font-bold text-[#1B1C1A]">
               Evidencia Archivada de la Sesión ({messages.length} registros)
             </h2>
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
@@ -219,7 +235,7 @@ export default function EvaluationReport({
                 if (msg.sender === "system") {
                   return (
                     <div key={msg.id} className="text-center">
-                      <span className="inline-block rounded-full bg-indigo-50 px-3 py-0.5 text-[11px] text-indigo-800">
+                      <span className="inline-block rounded-full bg-[#E0EFF8] px-3 py-0.5 text-[11px] text-[#00334F]">
                         {msg.content}
                       </span>
                     </div>
@@ -236,8 +252,8 @@ export default function EvaluationReport({
                     key={msg.id}
                     className={`rounded-lg border p-2.5 text-xs ${
                       isMed
-                        ? "border-slate-800 bg-slate-900 text-white"
-                        : "border-slate-200 bg-slate-50 text-slate-900"
+                        ? "border-[#5E1700] bg-[#5E1700] text-white"
+                        : "border-[#DFD9D4] bg-[#FBF9F6] text-[#1B1C1A]"
                     }`}
                   >
                     <div className="mb-0.5 flex items-center justify-between text-[10px] font-bold uppercase opacity-75">
@@ -258,11 +274,11 @@ export default function EvaluationReport({
             {rotafolio &&
               (rotafolio.agendaItems.length > 0 ||
                 rotafolio.optionMatrix.length > 0) && (
-                <div className="border-t border-slate-200 pt-3 text-xs">
-                  <p className="font-bold text-slate-900">
+                <div className="border-t border-[#DFD9D4] pt-3 text-xs">
+                  <p className="font-bold text-[#1B1C1A]">
                     Rotafolio guardado:
                   </p>
-                  <p className="mt-1 text-slate-600">
+                  <p className="mt-1 text-[#55423D]">
                     Temas ({rotafolio.agendaItems.length}):{" "}
                     {rotafolio.agendaItems.map((t) => t.tema).join(" · ") ||
                       "Ninguno"}
@@ -271,11 +287,11 @@ export default function EvaluationReport({
               )}
 
             {convenio && convenio.declaraciones.trim() && (
-              <div className="border-t border-slate-200 pt-3 text-xs">
-                <p className="font-bold text-slate-900">
+              <div className="border-t border-[#DFD9D4] pt-3 text-xs">
+                <p className="font-bold text-[#1B1C1A]">
                   Borrador de Convenio guardado:
                 </p>
-                <p className="mt-1 text-slate-600">
+                <p className="mt-1 text-[#55423D]">
                   {convenio.declaraciones}
                 </p>
               </div>
@@ -284,37 +300,57 @@ export default function EvaluationReport({
         )}
 
         {/* Official Report Header Card */}
-        <div className="print-shadow-none overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="bg-[#0F172A] px-6 py-5 text-white">
+        <div className="print-shadow-none overflow-hidden rounded-2xl border border-[#DFD9D4] bg-white">
+          <div className="h-1.5 bg-[#5E1700]" />
+          <div className="border-b border-[#DFD9D4] bg-white px-6 py-5">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
-                <p className="text-[11px] font-semibold tracking-widest text-emerald-400 uppercase">
+                <p className="text-[11px] font-semibold tracking-wider text-[#006A63] uppercase">
                   MASC México · LGMASC · Rúbrica Oficial de 20 Criterios
                 </p>
-                <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
+                <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-[#1B1C1A] sm:text-3xl">
                   Boleta de Evaluación Práctica en Mediación
                 </h1>
-                <p className="mt-1 text-xs text-slate-300">
+                <p className="mt-1 text-xs text-[#55423D]">
                   Caso: {mediationCase.titulo} ({mediationCase.materia})
                 </p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  {institutionMode && (
+                    <span className="inline-flex items-center rounded-full bg-[#F5F3F0] px-2.5 py-0.5 text-[10px] font-semibold text-[#1B1C1A] ring-1 ring-[#DFD9D4]">
+                      {institutionMode === "privado"
+                        ? "Centro Privado"
+                        : "Centro Público PJNL"}
+                    </span>
+                  )}
+                  {initialStage > 1 && (
+                    <span className="inline-flex items-center rounded-full bg-[#E0EFF8] px-2.5 py-0.5 text-[10px] font-semibold text-[#00334F]">
+                      Práctica enfocada desde Etapa {initialStage} (etapas previas: 4 automático)
+                    </span>
+                  )}
+                  {noAgreementScenario && (
+                    <span className="inline-flex items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[10px] font-semibold text-[#78350F]">
+                      Escenario sin acuerdo
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-4">
-                <div className="text-right">
-                  <div className="text-3xl font-extrabold tracking-tight">
+                <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] px-5 py-3 text-right">
+                  <div className="font-mono text-3xl font-semibold tracking-tight text-[#1B1C1A] tabular-nums">
                     {calculation.finalScore.toFixed(2)}
-                    <span className="text-base font-medium text-slate-400">
+                    <span className="text-base font-normal text-[#7A655F]">
                       /100
                     </span>
                   </div>
                   <div className="mt-1">
                     {calculation.approved ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/50">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-3 py-0.5 text-xs font-semibold text-[#14532D]">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         APROBADO (≥ 80)
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-3 py-1 text-xs font-bold text-red-200 ring-1 ring-red-400/50">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FFDAD6] px-3 py-0.5 text-xs font-semibold text-[#93000A]">
                         <XCircle className="h-3.5 w-3.5" />
                         NO APROBADO (&lt; 80)
                       </span>
@@ -326,64 +362,68 @@ export default function EvaluationReport({
           </div>
 
           {/* Metadata Strip */}
-          <div className="grid grid-cols-2 gap-4 border-b border-slate-200 bg-slate-50 px-6 py-3.5 text-xs sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 border-b border-[#DFD9D4] bg-[#F5F3F0] px-6 py-3.5 text-xs sm:grid-cols-4">
             <div>
-              <span className="block text-[10px] font-semibold text-slate-500 uppercase">
+              <span className="block text-[10px] font-semibold text-[#7A655F] uppercase">
                 Fórmula Aplicada
               </span>
-              <span className="font-bold text-slate-900">
+              <span className="font-mono font-semibold text-[#1B1C1A] tabular-nums">
                 {calculation.formulaType} ({calculation.totalPuntos}/
                 {calculation.maxPuntosPosibles} pts)
               </span>
             </div>
             <div>
-              <span className="block text-[10px] font-semibold text-slate-500 uppercase">
+              <span className="block text-[10px] font-semibold text-[#7A655F] uppercase">
                 Modalidad
               </span>
-              <span className="font-bold text-slate-900">
+              <span className="font-semibold text-[#1B1C1A]">
                 {difficulty === "gauntlet"
                   ? "Gauntlet (Alta Exigencia)"
                   : "Estándar"}
               </span>
             </div>
             <div>
-              <span className="block text-[10px] font-semibold text-slate-500 uppercase">
+              <span className="block text-[10px] font-semibold text-[#7A655F] uppercase">
                 Duración Efectiva
               </span>
-              <span className="font-bold text-slate-900">
+              <span className="font-mono font-semibold text-[#1B1C1A] tabular-nums">
                 {mins}m {secs.toString().padStart(2, "0")}s
               </span>
             </div>
             <div>
-              <span className="block text-[10px] font-semibold text-slate-500 uppercase">
+              <span className="block text-[10px] font-semibold text-[#7A655F] uppercase">
                 Fecha de Evaluación
               </span>
-              <span className="font-bold text-slate-900">{formattedDate}</span>
+              <span className="font-semibold text-[#1B1C1A]">{formattedDate}</span>
             </div>
           </div>
 
           {/* Formula Explanation */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-6 py-3 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-6 py-3 text-xs text-[#55423D]">
             <span>
-              <strong>Regla matemática:</strong> {calculation.formulaDescription}
+              <strong className="text-[#1B1C1A]">Regla matemática:</strong>{" "}
+              {calculation.formulaDescription}
             </span>
             <span>
-              Criterios evaluados: <strong>{calculation.evaluatedCount}/20</strong>{" "}
+              Criterios evaluados:{" "}
+              <strong className="font-mono text-[#1B1C1A] tabular-nums">
+                {calculation.evaluatedCount}/20
+              </strong>{" "}
               {calculation.naCount > 0 && `(${calculation.naCount} en N/A)`}
             </span>
           </div>
         </div>
 
         {/* Interactive Self-Assessment Widget for Criterion 5 */}
-        <div className="no-print rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-2xs">
+        <div className="no-print rounded-xl border border-[#006A63]/20 bg-[#D8F3EF]/65 p-4 shadow-2xs">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div className="flex items-start gap-2.5">
-              <SlidersHorizontal className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+              <SlidersHorizontal className="mt-0.5 h-5 w-5 shrink-0 text-[#006A63]" />
               <div>
-                <h2 className="text-sm font-bold text-emerald-950">
+                <h2 className="text-sm font-bold text-[#004D47]">
                   Autoevaluación Editable — Criterio 5: Lenguaje corporal / no verbal
                 </h2>
-                <p className="mt-0.5 text-xs text-emerald-900/80">
+                <p className="mt-0.5 text-xs text-[#004D47]/80">
                   Ajusta tu autoevaluación de postura, contacto visual y gestualidad. La calificación final y tu historial se recalculan al instante.
                 </p>
               </div>
@@ -396,8 +436,8 @@ export default function EvaluationReport({
                   onClick={() => onUpdateSelfAssessment(val)}
                   className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                     currentSelfScore === val
-                      ? "bg-emerald-700 text-white shadow-xs"
-                      : "border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
+                      ? "bg-[#006A63] text-white shadow-xs"
+                      : "border border-[#006A63]/30 bg-white text-[#004D47] hover:bg-[#D8F3EF]"
                   }`}
                 >
                   {val} pts
@@ -405,9 +445,43 @@ export default function EvaluationReport({
               ))}
             </div>
           </div>
+          <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-[#006A63]/20 pt-3 sm:grid-cols-2 lg:grid-cols-3">
+            {CRITERION_5_SUBITEMS.map((sub) => (
+              <div
+                key={sub.code}
+                className="flex items-start gap-2 rounded-lg border border-[#006A63]/20/70 bg-white/80 px-2.5 py-1.5 text-[11px] text-[#004D47]"
+              >
+                <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#D8F3EF] text-[10px] font-bold text-[#004D47]">
+                  {sub.code}
+                </span>
+                <div>
+                  <span className="font-semibold">{sub.label}</span>
+                  <p className="text-[10px] leading-snug text-[#004D47]/75">
+                    {sub.description}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* General Summary + Strengths & Areas of Improvement */}
+        <div className="print:hidden flex flex-wrap items-center justify-end gap-2 text-[11px] text-[#55423D]">
+          <label htmlFor="rag-kind-select" className="font-semibold">
+            Categoría al guardar en RAG:
+          </label>
+          <select
+            id="rag-kind-select"
+            value={ragKind}
+            onChange={(e) => setRagKind(e.target.value as RagLearningKind)}
+            className="rounded-md border border-[#DFD9D4] bg-white px-2 py-1 text-[11px] font-medium text-[#1B1C1A]"
+          >
+            <option value="rubric_note">Nota de rúbrica (recomendado)</option>
+            <option value="evaluator_rule">Regla global del evaluador</option>
+            <option value="avatar_correction">Corrección de avatar</option>
+            <option value="style_preference">Preferencia de estilo</option>
+          </select>
+        </div>
         {ragError && (
           <div className="print:hidden flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800">
             <span>{ragError}</span>
@@ -421,12 +495,12 @@ export default function EvaluationReport({
           </div>
         )}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="print-break-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="mb-2.5 flex items-center gap-2 text-sm font-bold text-emerald-800">
-              <Award className="h-4 w-4 text-emerald-600" />
+          <div className="print-break-avoid rounded-xl border border-[#DFD9D4] bg-white p-5 shadow-2xs">
+            <div className="mb-2.5 flex items-center gap-2 text-sm font-bold text-[#004D47]">
+              <Award className="h-4 w-4 text-[#006A63]" />
               Fortalezas Destacadas
             </div>
-            <ul className="space-y-2.5 text-xs leading-relaxed text-slate-700">
+            <ul className="space-y-2.5 text-xs leading-relaxed text-[#1B1C1A]">
               {evaluation.fortalezas.map((item, idx) => {
                 const ragKey = `fortaleza-${idx}`;
                 const isSaving = savingRagKey === ragKey;
@@ -434,7 +508,7 @@ export default function EvaluationReport({
                 return (
                   <li key={idx} className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2">
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#006A63]" />
                       <span>{item}</span>
                     </div>
                     <button
@@ -443,15 +517,15 @@ export default function EvaluationReport({
                       onClick={() =>
                         handleSaveItemToRag(
                           ragKey,
-                          "evaluator_rule",
+                          ragKind,
                           `Fortaleza validada (${mediationCase.materia})`,
                           item
                         )
                       }
                       className={`print:hidden inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
                         isSaved
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                          : "border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                          ? "border-[#006A63]/20 bg-[#D8F3EF] text-[#006A63]"
+                          : "border-[#DFD9D4] bg-[#FBF9F6] text-[#55423D] hover:border-indigo-300 hover:bg-[#E0EFF8] hover:text-[#00334F]"
                       }`}
                     >
                       {isSaving ? (
@@ -469,12 +543,12 @@ export default function EvaluationReport({
             </ul>
           </div>
 
-          <div className="print-break-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="mb-2.5 flex items-center gap-2 text-sm font-bold text-amber-800">
+          <div className="print-break-avoid rounded-xl border border-[#DFD9D4] bg-white p-5 shadow-2xs">
+            <div className="mb-2.5 flex items-center gap-2 text-sm font-bold text-[#78350F]">
               <TrendingUp className="h-4 w-4 text-amber-600" />
               Áreas de Oportunidad y Mejora
             </div>
-            <ul className="space-y-2.5 text-xs leading-relaxed text-slate-700">
+            <ul className="space-y-2.5 text-xs leading-relaxed text-[#1B1C1A]">
               {evaluation.areasMejora.map((item, idx) => {
                 const ragKey = `mejora-${idx}`;
                 const isSaving = savingRagKey === ragKey;
@@ -482,7 +556,7 @@ export default function EvaluationReport({
                 return (
                   <li key={idx} className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FEF3C7]0" />
                       <span>{item}</span>
                     </div>
                     <button
@@ -491,15 +565,15 @@ export default function EvaluationReport({
                       onClick={() =>
                         handleSaveItemToRag(
                           ragKey,
-                          "evaluator_rule",
+                          ragKind,
                           `Área de mejora (${mediationCase.materia})`,
                           item
                         )
                       }
                       className={`print:hidden inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
                         isSaved
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                          : "border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                          ? "border-[#006A63]/20 bg-[#D8F3EF] text-[#006A63]"
+                          : "border-[#DFD9D4] bg-[#FBF9F6] text-[#55423D] hover:border-indigo-300 hover:bg-[#E0EFF8] hover:text-[#00334F]"
                       }`}
                     >
                       {isSaving ? (
@@ -519,20 +593,20 @@ export default function EvaluationReport({
         </div>
 
         {/* Executive Feedback */}
-        <div className="print-break-avoid rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="mb-1.5 flex items-center gap-2 text-sm font-bold text-slate-900">
-            <FileText className="h-4 w-4 text-slate-700" />
+        <div className="print-break-avoid rounded-xl border border-[#DFD9D4] bg-white p-5 shadow-2xs">
+          <div className="mb-1.5 flex items-center gap-2 text-sm font-bold text-[#1B1C1A]">
+            <FileText className="h-4 w-4 text-[#1B1C1A]" />
             Dictamen Cualitativo del Evaluador
           </div>
-          <p className="text-xs leading-relaxed text-slate-700">
+          <p className="text-xs leading-relaxed text-[#1B1C1A]">
             {evaluation.comentarioGeneral}
           </p>
         </div>
 
         {/* 20 Criteria Detailed Table */}
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-          <div className="border-b border-slate-200 bg-slate-50 px-5 py-3.5">
-            <h2 className="text-sm font-bold text-slate-900">
+        <div className="overflow-hidden rounded-xl border border-[#DFD9D4] bg-white shadow-2xs">
+          <div className="border-b border-[#DFD9D4] bg-[#FBF9F6] px-5 py-3.5">
+            <h2 className="text-sm font-bold text-[#1B1C1A]">
               Desglose Oficial de los 20 Criterios de Evaluación
             </h2>
           </div>
@@ -540,7 +614,7 @@ export default function EvaluationReport({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/60 text-[11px] font-bold text-slate-600 uppercase">
+                <tr className="border-b border-[#DFD9D4] bg-[#FBF9F6] text-[11px] font-bold text-[#55423D] uppercase">
                   <th className="w-10 px-4 py-2.5 text-center">#</th>
                   <th className="w-64 px-4 py-2.5">Criterio y Categoría</th>
                   <th className="w-36 px-4 py-2.5 text-center">Calificación</th>
@@ -554,16 +628,16 @@ export default function EvaluationReport({
                   return (
                     <tr
                       key={def.id}
-                      className="print-break-avoid hover:bg-slate-50/70"
+                      className="print-break-avoid hover:bg-[#FBF9F6]"
                     >
-                      <td className="px-4 py-3 text-center font-bold text-slate-500">
+                      <td className="px-4 py-3 text-center font-bold text-[#55423D]">
                         {def.id}
                       </td>
                       <td className="px-4 py-3 align-top">
-                        <div className="font-semibold text-slate-900">
+                        <div className="font-semibold text-[#1B1C1A]">
                           {def.nombre}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-slate-500">
+                        <div className="mt-0.5 text-[11px] text-[#55423D]">
                           {def.categoria}
                           {def.isSelfAssessed && " · Autoevaluación"}
                         </div>
@@ -575,12 +649,26 @@ export default function EvaluationReport({
                           {SCORE_LABELS[String(score)] ?? String(score)}
                         </span>
                       </td>
-                      <td className="px-4 py-3 align-top text-slate-700">
-                        <p className="leading-relaxed">
-                          {res?.observacion ?? "Sin observación."}
-                        </p>
+                      <td className="px-4 py-3 align-top text-[#1B1C1A]">
+                        {(() => {
+                          const obs = res?.observacion ?? "Sin observación.";
+                          const obsLower = obs.toLowerCase();
+                          const isAutoSkipped =
+                            obsLower.includes("automática") ||
+                            obsLower.includes("práctica enfocada");
+                          return (
+                            <>
+                              {isAutoSkipped && (
+                                <span className="mb-1 inline-flex items-center rounded-full border border-[#00334F]/20 bg-[#E0EFF8] px-2 py-0.5 text-[10px] font-bold text-[#00334F]">
+                                  4 automático (práctica enfocada)
+                                </span>
+                              )}
+                              <p className="leading-relaxed">{obs}</p>
+                            </>
+                          );
+                        })()}
                         {res?.evidencia && (
-                          <p className="mt-1 text-[11px] italic text-slate-500">
+                          <p className="mt-1 text-[11px] italic text-[#55423D]">
                             Evidencia: {res.evidencia}
                           </p>
                         )}

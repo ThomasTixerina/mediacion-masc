@@ -5,8 +5,10 @@ import { normalizeMediationText } from "@/lib/textClean";
 
 export const EMBEDDING_MODEL = "gemini-embedding-001";
 export const EMBEDDING_DIMS = 768;
-export const RAG_EMBED_TIMEOUT_MS = 2200;
-export const RAG_RPC_TIMEOUT_MS = 1500;
+export const RAG_EMBED_TIMEOUT_MS = 950;
+export const RAG_RPC_TIMEOUT_MS = 650;
+const RAG_QUERY_CACHE_TTL_MS = 60_000;
+const MAX_RAG_QUERY_CACHE_ENTRIES = 128;
 
 export interface RetrievedRagChunk {
   id: string;
@@ -20,6 +22,35 @@ export interface RetrievedRagChunk {
 
 const MAX_EMBED_CACHE_ENTRIES = 256;
 const embedCache = new Map<string, number[]>();
+const ragQueryCache = new Map<
+  string,
+  { expiresAt: number; chunks: RetrievedRagChunk[] }
+>();
+
+function getCachedRagQuery(key: string): RetrievedRagChunk[] | undefined {
+  const entry = ragQueryCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    ragQueryCache.delete(key);
+    return undefined;
+  }
+  ragQueryCache.delete(key);
+  ragQueryCache.set(key, entry);
+  return entry.chunks;
+}
+
+function setCachedRagQuery(key: string, chunks: RetrievedRagChunk[]): void {
+  if (ragQueryCache.size >= MAX_RAG_QUERY_CACHE_ENTRIES) {
+    const oldestKey = ragQueryCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      ragQueryCache.delete(oldestKey);
+    }
+  }
+  ragQueryCache.set(key, {
+    expiresAt: Date.now() + RAG_QUERY_CACHE_TTL_MS,
+    chunks,
+  });
+}
 
 function getCachedEmbedding(key: string): number[] | undefined {
   const existing = embedCache.get(key);
@@ -96,15 +127,25 @@ export async function retrieveRagContext(params: {
   stage?: number;
   matchCount?: number;
   minSimilarity?: number;
+  embedTimeoutMs?: number;
+  rpcTimeoutMs?: number;
 }): Promise<RetrievedRagChunk[]> {
   if (!isSupabaseConfigured()) return [];
 
   const cleanQuery = normalizeMediationText(params.query);
   if (!cleanQuery) return [];
 
+  const matchCount = params.matchCount ?? 4;
+  const ragCacheKey = `${params.stage ?? 0}:${matchCount}:${cleanQuery}`;
+  const cachedChunks = getCachedRagQuery(ragCacheKey);
+  if (cachedChunks) return cachedChunks;
+
+  const embedTimeoutMs = params.embedTimeoutMs ?? RAG_EMBED_TIMEOUT_MS;
+  const rpcTimeoutMs = params.rpcTimeoutMs ?? RAG_RPC_TIMEOUT_MS;
+
   const embedding = await embedText(cleanQuery, {
     taskType: "RETRIEVAL_QUERY",
-    timeoutMs: RAG_EMBED_TIMEOUT_MS,
+    timeoutMs: embedTimeoutMs,
   });
   if (!embedding) return [];
 
@@ -113,13 +154,13 @@ export async function retrieveRagContext(params: {
     const rpcCall = supabase.rpc("match_rag_context", {
       query_embedding: toPgVector(embedding),
       target_stage: params.stage ?? 0,
-      match_count: params.matchCount ?? 4,
+      match_count: matchCount,
       min_similarity: params.minSimilarity ?? 0.42,
     });
 
     const { data, error } = await withTimeout(
       Promise.resolve(rpcCall),
-      RAG_RPC_TIMEOUT_MS,
+      rpcTimeoutMs,
       "match_rag_context"
     );
 
@@ -129,7 +170,9 @@ export async function retrieveRagContext(params: {
     }
 
     if (!Array.isArray(data)) return [];
-    return data as RetrievedRagChunk[];
+    const chunks = data as RetrievedRagChunk[];
+    setCachedRagQuery(ragCacheKey, chunks);
+    return chunks;
   } catch (error) {
     console.warn(
       "[RAG] retrieveRagContext fail-open:",

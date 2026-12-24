@@ -9,29 +9,41 @@ import {
   BarChart3,
   BookOpen,
   Brain,
+  Building2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  ExternalLink,
   Flame,
   GraduationCap,
   History,
   KeyRound,
+  Landmark,
+  Layers,
   Loader2,
   LogOut,
   Play,
   PlusCircle,
   Scale,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UserCheck,
   Users,
 } from "lucide-react";
 import KnowledgeDrawer from "@/components/KnowledgeDrawer";
+import ProceduralAvatar from "@/components/ProceduralAvatar";
 import { calculateRubricScore } from "@/lib/rubric";
-import type {
-  Difficulty,
-  Materia,
-  MediationCase,
-  MediationSessionRecord,
+import {
+  MEDIATION_STAGES,
+  type Difficulty,
+  type InitialStage,
+  type InstitutionMode,
+  type Materia,
+  type MediationCase,
+  type MediationSessionRecord,
+  type StartSimulationParams,
 } from "@/types/mediation";
 
 interface LobbyProps {
@@ -43,13 +55,7 @@ interface LobbyProps {
   hasSupabaseConfig?: boolean | null;
   userEmail?: string | null;
   onSignOut?: () => void;
-  onStartSimulation: (params: {
-    mediationCase: MediationCase;
-    difficulty: Difficulty;
-    durationMinutes: 20 | 40 | 60;
-    tutorMode: boolean;
-    initialStage?: 1 | 2;
-  }) => void;
+  onStartSimulation: (params: StartSimulationParams) => void;
   onResumeActiveSession: () => void;
   onDiscardActiveSession: () => void;
   onOpenHistory: () => void;
@@ -89,13 +95,18 @@ export default function Lobby({
   const [difficulty, setDifficulty] = useState<Difficulty>("estandar");
   const [durationMinutes, setDurationMinutes] = useState<20 | 40 | 60>(40);
   const [tutorMode, setTutorMode] = useState<boolean>(true);
-  const [initialStage, setInitialStage] = useState<1 | 2>(1);
+  const [institutionMode, setInstitutionMode] =
+    useState<InstitutionMode>("publico");
+  const [initialStage, setInitialStage] = useState<InitialStage>(1);
+  const [noAgreementScenario, setNoAgreementScenario] =
+    useState<boolean>(false);
 
   const [rawCaseText, setRawCaseText] = useState("");
   const [customMateria, setCustomMateria] = useState<Materia>("Civil");
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [showKnowledgeDrawer, setShowKnowledgeDrawer] = useState(false);
+  const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
 
   const allCases = [...customCases, ...preloadedCases];
   const evaluatedCount = pastSessions.filter((s) => Boolean(s.evaluation)).length;
@@ -139,6 +150,8 @@ export default function Lobby({
         durationMinutes,
         tutorMode,
         initialStage,
+        institutionMode,
+        noAgreementScenario,
       });
     } catch {
       setGenError(
@@ -150,88 +163,113 @@ export default function Lobby({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
-      {/* Institutional Hero Header */}
-      <header className="border-b border-slate-800 bg-[#0F172A] text-white">
-        <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+    <div className="min-h-screen bg-[#FBF9F6]">
+      {/* Calm Institutional Editorial Header */}
+      <header className="border-b border-[#DFD9D4] bg-white">
+        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/30">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#006A63]/20 bg-[#D8F3EF] px-3 py-1 text-xs font-semibold text-[#004D47]">
                 <Scale className="h-3.5 w-3.5" />
-                MASC México · Ley General de Mecanismos Alternativos (LGMASC)
+                MASC México · LGMASC
               </div>
-              <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+              <h1 className="mt-3 font-display text-2xl font-semibold tracking-tight text-[#1B1C1A] sm:text-3xl">
                 Simulador de Entrenamiento en Mediación
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                Practica sesiones realistas con dos partes simuladas por IA, voz nativa del navegador (es-MX), modo Caucus, Rotafolio Digital, Borrador de Convenio y evaluación automatizada con la{" "}
-                <strong className="text-white">
+              <p className="mt-1.5 text-sm leading-relaxed text-[#55423D]">
+                Practica sesiones por voz con dos partes simuladas, Caucus, Rotafolio Digital, Convenio y evaluación con la{" "}
+                <strong className="font-semibold text-[#1B1C1A]">
                   Rúbrica Oficial de 20 Criterios
                 </strong>
                 .
               </p>
             </div>
 
-            <div className="flex flex-col items-stretch gap-3 sm:items-end">
-              <div className="grid grid-cols-3 gap-2.5 text-center sm:w-auto">
-                <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
-                  <div className="text-lg font-extrabold text-emerald-400">20</div>
-                  <div className="text-[11px] text-slate-300">Criterios Oficiales</div>
+            <div className="grid w-full shrink-0 grid-cols-3 gap-2 text-center lg:w-auto">
+              <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] px-4 py-2">
+                <div className="font-mono text-lg font-semibold text-[#5E1700] tabular-nums">
+                  20
                 </div>
-                <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
-                  <div className="text-lg font-extrabold text-emerald-400">6</div>
-                  <div className="text-[11px] text-slate-300">Etapas LGMASC</div>
-                </div>
-                <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 px-3.5 py-2.5">
-                  <div className="text-lg font-extrabold text-emerald-400">≥80</div>
-                  <div className="text-[11px] text-slate-300">Aprobación</div>
+                <div className="text-[11px] font-medium text-[#55423D]">
+                  Criterios
                 </div>
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {userEmail && (
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs text-slate-200">
-                    <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
-                    <span className="max-w-[180px] truncate">{userEmail}</span>
-                    {onSignOut && (
-                      <button
-                        type="button"
-                        onClick={onSignOut}
-                        className="inline-flex items-center gap-1 rounded-md bg-slate-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-slate-600"
-                      >
-                        <LogOut className="h-3 w-3" />
-                        Salir
-                      </button>
-                    )}
-                  </div>
-                )}
-                {!userEmail && hasSupabaseConfig === false && (
-                  <Link
-                    href="/login"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 hover:text-white"
-                    title="Supabase Auth listo · configura NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY en .env.local para activar el login"
-                  >
-                    <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-                    Supabase Auth: pendiente
-                  </Link>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowKnowledgeDrawer(true)}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-600/20 px-4 py-2 text-xs font-bold text-indigo-100 transition hover:bg-indigo-600/35"
-                >
-                  <Brain className="h-4 w-4 text-indigo-300" />
-                  Base RAG y Aprendizajes
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenHistory}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-600/20 px-4 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-600/35"
-                >
-                  <BarChart3 className="h-4 w-4" />
-                  Historial y Avances ({evaluatedCount})
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+              <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] px-4 py-2">
+                <div className="font-mono text-lg font-semibold text-[#5E1700] tabular-nums">
+                  6
+                </div>
+                <div className="text-[11px] font-medium text-[#55423D]">
+                  Etapas
+                </div>
               </div>
+              <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] px-4 py-2">
+                <div className="font-mono text-lg font-semibold text-[#006A63] tabular-nums">
+                  ≥80
+                </div>
+                <div className="text-[11px] font-medium text-[#55423D]">
+                  Aprobación
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2 border-t border-[#EFEAE4] pt-3.5 sm:flex-row sm:items-center sm:justify-end">
+            <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap sm:justify-end">
+              {userEmail && (
+                <div className="col-span-2 inline-flex items-center justify-between gap-2 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-3 py-1.5 text-xs text-[#1B1C1A] sm:justify-start">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#006A63]" />
+                    <span className="truncate">{userEmail}</span>
+                  </span>
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#DFD9D4] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#55423D] transition hover:text-[#1B1C1A]"
+                    >
+                      <LogOut className="h-3 w-3" />
+                      Salir
+                    </button>
+                  )}
+                </div>
+              )}
+              {!userEmail && hasSupabaseConfig === false && (
+                <Link
+                  href="/login"
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#B45309]/30 bg-[#FEF3C7] px-3 py-1.5 text-[11px] font-semibold text-[#78350F] hover:bg-[#FDE68A]/70"
+                  title="Supabase Auth listo · configura NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY en .env.local para activar el login"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Auth pendiente
+                </Link>
+              )}
+              <a
+                href="/guia"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-3 py-2 text-xs font-semibold text-[#1B1C1A] transition hover:bg-[#EFEEEB]"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-[#006A63]" />
+                Guía Paso a Paso
+                <ExternalLink className="h-3 w-3 text-[#55423D]" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowKnowledgeDrawer(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-3 py-2 text-xs font-semibold text-[#1B1C1A] transition hover:bg-[#EFEEEB]"
+              >
+                <Brain className="h-3.5 w-3.5 text-[#00334F]" />
+                Base RAG
+              </button>
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#006A63]/30 bg-[#D8F3EF] px-3 py-2 text-xs font-semibold text-[#004D47] transition hover:bg-[#BCEBE4]"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Historial ({evaluatedCount})
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         </div>
@@ -240,20 +278,20 @@ export default function Lobby({
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         {/* Missing GEMINI_API_KEY Alert */}
         {hasApiKey === false && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-2xs">
+          <div className="rounded-xl border border-[#B45309]/30 bg-[#FEF3C7] p-4">
             <div className="flex items-start gap-3">
-              <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-              <div className="text-xs leading-relaxed text-amber-950">
+              <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+              <div className="text-xs leading-relaxed text-[#78350F]">
                 <p className="font-bold">
                   Falta configurar <code>GEMINI_API_KEY</code> en el servidor
                 </p>
-                <p className="mt-1 text-amber-900">
-                  Puedes explorar la interfaz y revisar los casos, pero para ejecutar los turnos en vivo de los avatares, generar casos libres o emitir la boleta de evaluación necesitas crear un archivo{" "}
-                  <code className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold">
+                <p className="mt-1">
+                  Puedes explorar la interfaz y revisar los casos, pero para ejecutar los turnos en vivo de los avatares, generar casos libres o emitir la boleta de evaluación necesitas crear{" "}
+                  <code className="rounded bg-white/70 px-1.5 py-0.5 font-mono font-semibold">
                     .env.local
                   </code>{" "}
                   basado en{" "}
-                  <code className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold">
+                  <code className="rounded bg-white/70 px-1.5 py-0.5 font-mono font-semibold">
                     .env.example
                   </code>{" "}
                   con tu clave de Google AI Studio (<code>GEMINI_API_KEY=tu_clave</code>) y reiniciar el servidor.
@@ -265,19 +303,29 @@ export default function Lobby({
 
         {/* Active Session Resume Banner (only for unfinished sessions) */}
         {activeSession && !activeSession.evaluation && (
-          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 sm:flex-row sm:items-center">
+          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-[#006A63]/30 bg-[#D8F3EF]/70 p-4 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3">
-              <Play className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+              <Play className="mt-0.5 h-5 w-5 shrink-0 text-[#006A63]" />
               <div>
-                <p className="text-xs font-bold tracking-wide text-emerald-900 uppercase">
+                <p className="text-[11px] font-bold tracking-wide text-[#004D47] uppercase">
                   Sesión en curso (sin finalizar)
                 </p>
-                <p className="text-sm font-bold text-slate-900">
+                <p className="font-display text-base font-semibold text-[#1B1C1A]">
                   {activeSession.mediationCase.titulo}
                 </p>
-                <p className="text-xs text-slate-600">
-                  {activeSession.messages.length} intervenciones registradas · Etapa{" "}
-                  {activeSession.currentStage}/6 · Modalidad{" "}
+                <p className="text-xs text-[#55423D]">
+                  <span className="font-mono tabular-nums">
+                    {activeSession.messages.length}
+                  </span>{" "}
+                  intervenciones · Etapa{" "}
+                  <span className="font-mono tabular-nums">
+                    {activeSession.currentStage}/6
+                  </span>{" "}
+                  ·{" "}
+                  {activeSession.institutionMode === "privado"
+                    ? "Privado"
+                    : "Público PJNL"}{" "}
+                  ·{" "}
                   {activeSession.difficulty === "gauntlet"
                     ? "Gauntlet"
                     : "Estándar"}
@@ -288,14 +336,14 @@ export default function Lobby({
               <button
                 type="button"
                 onClick={onDiscardActiveSession}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-xs font-semibold text-[#55423D] hover:bg-[#F5F3F0]"
               >
                 Descartar
               </button>
               <button
                 type="button"
                 onClick={onResumeActiveSession}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#006A63] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#00524C]"
               >
                 <Play className="h-3.5 w-3.5" />
                 Reanudar Sala
@@ -304,22 +352,41 @@ export default function Lobby({
           </div>
         )}
 
-        {/* Session Configuration Bar */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-900">
-              1. Configura tu Sesión de Práctica
-            </h2>
-            <span className="text-xs text-slate-500">
-              Estos parámetros se aplicarán al caso que selecciones o generes
-            </span>
+        {/* Session Configuration Bar — Decluttered 2-tier layout */}
+        <section className="rounded-2xl border border-[#DFD9D4] bg-white p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-[#1B1C1A]">
+                1. Configura tu sesión
+              </h2>
+              <p className="text-xs text-[#55423D]">
+                Elige modalidad, duración y modo tutor antes de seleccionar un caso.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAdvancedConfig((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-3 py-1.5 text-xs font-semibold text-[#1B1C1A] transition hover:bg-[#EFEEEB]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#55423D]" />
+              <span>Configuración avanzada</span>
+              <span className="hidden rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#55423D] ring-1 ring-[#DFD9D4] sm:inline">
+                {institutionMode === "publico" ? "Público" : "Privado"} · Desde E{initialStage}
+                {noAgreementScenario ? " · Difícil" : ""}
+              </span>
+              {showAdvancedConfig ? (
+                <ChevronUp className="h-3.5 w-3.5 text-[#55423D]" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-[#55423D]" />
+              )}
+            </button>
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Difficulty Mode */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-              <span className="mb-2 block text-[11px] font-bold tracking-wide text-slate-600 uppercase">
-                Modalidad de Simulación
+            <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3.5">
+              <span className="mb-2 block text-[11px] font-semibold tracking-wide text-[#55423D] uppercase">
+                Modalidad de simulación
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -327,22 +394,22 @@ export default function Lobby({
                   onClick={() => setDifficulty("estandar")}
                   className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
                     difficulty === "estandar"
-                      ? "border-slate-900 bg-slate-900 text-white shadow-xs"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                      ? "border-[#5E1700] bg-[#5E1700] text-white"
+                      : "border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0]"
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 text-xs font-bold">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold">
                     <ShieldCheck className="h-3.5 w-3.5" />
                     Estándar
                   </span>
                   <span
                     className={`mt-1 text-[11px] ${
                       difficulty === "estandar"
-                        ? "text-slate-300"
-                        : "text-slate-500"
+                        ? "text-[#FFDBD0]"
+                        : "text-[#55423D]"
                     }`}
                   >
-                    Resistencia realista y progresiva
+                    Guiada con pista si hay silencio
                   </span>
                 </button>
                 <button
@@ -350,32 +417,32 @@ export default function Lobby({
                   onClick={() => setDifficulty("gauntlet")}
                   className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
                     difficulty === "gauntlet"
-                      ? "border-amber-600 bg-amber-600 text-white shadow-xs"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-amber-50"
+                      ? "border-[#B45309] bg-[#B45309] text-white"
+                      : "border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#FEF3C7]/60"
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 text-xs font-bold">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold">
                     <Flame className="h-3.5 w-3.5" />
                     Gauntlet
                   </span>
                   <span
                     className={`mt-1 text-[11px] ${
                       difficulty === "gauntlet"
-                        ? "text-amber-100"
-                        : "text-slate-500"
+                        ? "text-[#FEF3C7]"
+                        : "text-[#55423D]"
                     }`}
                   >
-                    Interrupciones y alta presión
+                    Interrupciones y retos reales
                   </span>
                 </button>
               </div>
             </div>
 
             {/* Duration */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-              <span className="mb-2 flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-slate-600 uppercase">
+            <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3.5">
+              <span className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#55423D] uppercase">
                 <Clock className="h-3.5 w-3.5" />
-                Cronómetro de Sesión
+                Cronómetro de sesión
               </span>
               <div className="grid grid-cols-3 gap-2">
                 {DURATIONS.map((mins) => (
@@ -383,10 +450,10 @@ export default function Lobby({
                     key={mins}
                     type="button"
                     onClick={() => setDurationMinutes(mins)}
-                    className={`rounded-lg border py-3 text-center text-xs font-bold transition ${
+                    className={`rounded-lg border py-3 text-center font-mono text-xs font-semibold tabular-nums transition ${
                       durationMinutes === mins
-                        ? "border-emerald-700 bg-emerald-600 text-white shadow-xs"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                        ? "border-[#006A63] bg-[#006A63] text-white"
+                        : "border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0]"
                     }`}
                   >
                     {mins} min
@@ -396,20 +463,20 @@ export default function Lobby({
             </div>
 
             {/* Tutor Mode */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-              <span className="mb-2 flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-slate-600 uppercase">
+            <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3.5">
+              <span className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#55423D] uppercase">
                 <GraduationCap className="h-3.5 w-3.5" />
-                Modo Tutor (Pistas en vivo)
+                Modo tutor (pistas en vivo)
               </span>
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-2.5">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-[#DFD9D4] bg-white p-2.5">
                 <div className="text-xs">
-                  <p className="font-bold text-slate-900">
-                    {tutorMode ? "Práctica Guiada Activa" : "Modo Examen Real"}
+                  <p className="font-semibold text-[#1B1C1A]">
+                    {tutorMode ? "Práctica guiada activa" : "Modo examen real"}
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[#55423D]">
                     {tutorMode
-                      ? "Recibirás sugerencias técnicas tras cada turno"
-                      : "Sin pistas en vivo (también modificable en sala)"}
+                      ? "Sugerencias técnicas tras cada turno"
+                      : "Sin pistas en vivo ni guía rápida"}
                   </p>
                 </div>
                 <button
@@ -418,7 +485,7 @@ export default function Lobby({
                   role="switch"
                   aria-checked={tutorMode}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
-                    tutorMode ? "bg-emerald-600" : "bg-slate-300"
+                    tutorMode ? "bg-[#006A63]" : "bg-[#DFD9D4]"
                   }`}
                 >
                   <span
@@ -431,54 +498,151 @@ export default function Lobby({
             </div>
           </div>
 
-          {/* Starting Stage Selector */}
-          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-            <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
-              <div>
-                <span className="block text-[11px] font-bold tracking-wide text-slate-600 uppercase">
-                  Punto de Inicio de la Práctica
-                </span>
-                <p className="text-[11px] text-slate-500">
-                  Inicia desde el Discurso de Apertura completo o entra directo a entrenar la Etapa 2 (Narración · Pasos 0 a 6).
-                </p>
+          {/* Collapsible Advanced Exam Options */}
+          {showAdvancedConfig && (
+            <div className="mt-4 space-y-4 border-t border-[#DFD9D4] pt-4">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {/* Institution Mode */}
+                <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3.5">
+                  <span className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#55423D] uppercase">
+                    <Landmark className="h-3.5 w-3.5" />
+                    Modalidad institucional
+                  </span>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setInstitutionMode("publico")}
+                      className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
+                        institutionMode === "publico"
+                          ? "border-[#5E1700] bg-[#5E1700] text-white"
+                          : "border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Landmark className="h-3.5 w-3.5 shrink-0" />
+                        Centro Público (PJNL)
+                      </span>
+                      <span
+                        className={`mt-1 text-[11px] ${
+                          institutionMode === "publico"
+                            ? "text-[#FFDBD0]"
+                            : "text-[#55423D]"
+                        }`}
+                      >
+                        Gratuito conforme a LGMASC
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstitutionMode("privado")}
+                      className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
+                        institutionMode === "privado"
+                          ? "border-[#00334F] bg-[#00334F] text-white"
+                          : "border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#E0EFF8]/60"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Building2 className="h-3.5 w-3.5 shrink-0" />
+                        Centro Privado (Art. 97)
+                      </span>
+                      <span
+                        className={`mt-1 text-[11px] ${
+                          institutionMode === "privado"
+                            ? "text-[#E0EFF8]"
+                            : "text-[#55423D]"
+                        }`}
+                      >
+                        Honorarios y validación NNA
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Difficult / No Agreement Scenario Toggle */}
+                <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3.5">
+                  <span className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#55423D] uppercase">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Escenario de cierre avanzado
+                  </span>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-[#DFD9D4] bg-white p-2.5">
+                    <div className="text-xs">
+                      <p className="font-semibold text-[#1B1C1A]">
+                        Escenario difícil / Sin acuerdo (6.7)
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#55423D]">
+                        Estrecha la ZOPA en Etapas 5–6 para practicar acuerdo parcial o cierre sin acuerdo.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setNoAgreementScenario((v) => !v)}
+                      role="switch"
+                      aria-checked={noAgreementScenario}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
+                        noAgreementScenario ? "bg-[#B45309]" : "bg-[#DFD9D4]"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow-xs transition-transform ${
+                          noAgreementScenario ? "translate-x-5.5" : "translate-x-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="grid shrink-0 grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setInitialStage(1)}
-                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                    initialStage === 1
-                      ? "border-slate-900 bg-slate-900 text-white shadow-xs"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  1. Desde DAM (Completa)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInitialStage(2)}
-                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                    initialStage === 2
-                      ? "border-emerald-700 bg-emerald-600 text-white shadow-xs"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-emerald-50"
-                  }`}
-                >
-                  2. Directo a Narración
-                </button>
+
+              {/* Starting Stage Selector (1–6) */}
+              <div className="rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3.5">
+                <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#55423D] uppercase">
+                    <Layers className="h-3.5 w-3.5" />
+                    Etapa de inicio (1 a 6)
+                  </span>
+                  <span className="text-[11px] text-[#55423D]">
+                    Inicia completa o entra directo a practicar una etapa
+                  </span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {MEDIATION_STAGES.map((stage) => {
+                    const isSelected = initialStage === stage.id;
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        onClick={() => setInitialStage(stage.id as InitialStage)}
+                        className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${
+                          isSelected
+                            ? stage.id === 1
+                              ? "border-[#5E1700] bg-[#5E1700] text-white"
+                              : "border-[#006A63] bg-[#006A63] text-white"
+                            : "border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0]"
+                        }`}
+                      >
+                        {stage.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {initialStage > 1 && (
+                  <p className="mt-2.5 rounded-lg border border-[#006A63]/20 bg-[#D8F3EF] px-3 py-1.5 text-[11px] text-[#004D47]">
+                    Práctica enfocada: el contexto previo se precarga y las etapas saltadas reciben 4 automático en la boleta de 20 criterios.
+                  </p>
+                )}
               </div>
             </div>
-          </div>
+          )}
         </section>
 
         {/* Cases Grid */}
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <BookOpen className="h-4 w-4 text-emerald-700" />
-              2. Selecciona un Caso Precargado (Contexto México)
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-[#1B1C1A]">
+              <BookOpen className="h-4 w-4 text-[#006A63]" />
+              2. Selecciona un caso (Contexto México)
             </h2>
-            <span className="text-xs text-slate-500">
-              {allCases.length} casos disponibles
+            <span className="font-mono text-xs text-[#55423D] tabular-nums">
+              {allCases.length} disponibles
             </span>
           </div>
 
@@ -486,22 +650,22 @@ export default function Lobby({
             {allCases.map((item) => (
               <article
                 key={item.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-slate-300 hover:shadow-sm"
+                className="flex flex-col justify-between rounded-2xl border border-[#DFD9D4] bg-white p-5 transition hover:border-[#89726C]/60"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-white">
+                      <span className="rounded-full bg-[#D8F3EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#004D47]">
                         {item.materia}
                       </span>
                       {item.involucraNNA && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#78350F]">
                           <AlertTriangle className="h-3 w-3" />
                           NNA
                         </span>
                       )}
                       {item.isCustom && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E0EFF8] px-2.5 py-0.5 text-[11px] font-semibold text-[#00334F]">
                           <Sparkles className="h-3 w-3" />
                           IA
                         </span>
@@ -511,7 +675,7 @@ export default function Lobby({
                       <button
                         type="button"
                         onClick={() => onDeleteCustomCase(item.id)}
-                        className="text-slate-400 hover:text-red-600"
+                        className="text-[#7A655F] hover:text-[#BA1A1A]"
                         title="Eliminar caso personalizado"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -519,24 +683,58 @@ export default function Lobby({
                     )}
                   </div>
 
-                  <h3 className="mt-3 text-base font-bold leading-snug text-slate-900">
+                  <h3 className="mt-3 font-display text-lg font-semibold leading-snug text-[#1B1C1A]">
                     {item.titulo}
                   </h3>
-                  <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-slate-600">
+                  <p className="mt-2 line-clamp-4 min-h-[4.9rem] text-xs leading-relaxed text-[#55423D]">
                     {item.resumenPublico}
                   </p>
 
-                  <div className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-700">
-                    <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-                      <Users className="h-3.5 w-3.5 text-slate-500" />
+                  <div className="mt-3 rounded-xl border border-[#DFD9D4]/70 bg-[#F5F3F0] p-2.5 text-xs text-[#1B1C1A]">
+                    <div className="mb-2 flex items-center gap-1.5 font-semibold text-[#55423D]">
+                      <Users className="h-3.5 w-3.5" />
                       Intervinientes
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-600">
-                      <strong>A:</strong> {item.avatarA.nombre} ({item.avatarA.ocupacion})
-                    </p>
-                    <p className="text-[11px] text-slate-600">
-                      <strong>B:</strong> {item.avatarB.nombre} ({item.avatarB.ocupacion})
-                    </p>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <ProceduralAvatar
+                          seed={`${item.id}:avatarA:${item.avatarA.nombre}`}
+                          role="avatarA"
+                          genero={item.avatarA.genero}
+                          edad={item.avatarA.edad}
+                          emocion={item.avatarA.emocionInicial}
+                          estres={item.avatarA.estresInicial}
+                          size="sm"
+                          alt={`Avatar de ${item.avatarA.nombre}`}
+                        />
+                        <p className="min-w-0 flex-1 truncate text-[11px] text-[#55423D]">
+                          <strong className="text-[#1B1C1A]">A:</strong>{" "}
+                          {item.avatarA.nombre}{" "}
+                          <span className="text-[#89726C]">
+                            ({item.avatarA.ocupacion})
+                          </span>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <ProceduralAvatar
+                          seed={`${item.id}:avatarB:${item.avatarB.nombre}`}
+                          role="avatarB"
+                          genero={item.avatarB.genero}
+                          edad={item.avatarB.edad}
+                          emocion={item.avatarB.emocionInicial}
+                          estres={item.avatarB.estresInicial}
+                          size="sm"
+                          alt={`Avatar de ${item.avatarB.nombre}`}
+                        />
+                        <p className="min-w-0 flex-1 truncate text-[11px] text-[#55423D]">
+                          <strong className="text-[#1B1C1A]">B:</strong>{" "}
+                          {item.avatarB.nombre}{" "}
+                          <span className="text-[#89726C]">
+                            ({item.avatarB.ocupacion})
+                          </span>
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -549,13 +747,18 @@ export default function Lobby({
                       durationMinutes,
                       tutorMode,
                       initialStage,
+                      institutionMode,
+                      noAgreementScenario,
                     })
                   }
-                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800"
+                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#5E1700] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#7C2D12]"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  {initialStage === 2
-                    ? "Entrar directo a Etapa 2 (Narración)"
+                  {initialStage > 1
+                    ? `Entrar a Etapa ${initialStage} (${
+                        MEDIATION_STAGES.find((s) => s.id === initialStage)
+                          ?.short ?? ""
+                      })`
                     : "Entrar a Sala de Mediación"}
                 </button>
               </article>
@@ -566,22 +769,22 @@ export default function Lobby({
         {/* AI Custom Case Generator + Past Sessions */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Custom Case Creator */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-7">
-            <div className="flex items-center gap-2">
-              <PlusCircle className="h-5 w-5 text-emerald-700" />
+          <section className="rounded-2xl border border-[#DFD9D4] bg-white p-5 lg:col-span-7">
+            <div className="flex items-center gap-2.5">
+              <PlusCircle className="h-5 w-5 text-[#006A63]" />
               <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  3. Creador de Caso Libre con IA (Gemini 2.5 Flash)
+                <h2 className="font-display text-base font-semibold text-[#1B1C1A]">
+                  3. Creador de caso libre con IA
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Pega cualquier caso real (anonimizado) o idea de controversia y la IA construirá perfiles ocultos, emociones y ZOPA para ambos avatares.
+                <p className="text-xs text-[#55423D]">
+                  Describe cualquier controversia anonimizada y la IA construirá perfiles, intereses ocultos y ZOPA.
                 </p>
               </div>
             </div>
 
             <form onSubmit={handleGenerateCustomCase} className="mt-4 space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <label className="mb-1.5 block text-xs font-semibold text-[#1B1C1A]">
                   Materia del conflicto
                 </label>
                 <div className="flex flex-wrap gap-1.5">
@@ -590,10 +793,10 @@ export default function Lobby({
                       key={m}
                       type="button"
                       onClick={() => setCustomMateria(m)}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                         customMateria === m
-                          ? "border-emerald-700 bg-emerald-600 text-white"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                          ? "border-[#006A63] bg-[#006A63] text-white"
+                          : "border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
                       }`}
                     >
                       {m}
@@ -603,7 +806,7 @@ export default function Lobby({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <label className="mb-1.5 block text-xs font-semibold text-[#1B1C1A]">
                   Describe brevemente la controversia
                 </label>
                 <textarea
@@ -611,12 +814,12 @@ export default function Lobby({
                   value={rawCaseText}
                   onChange={(e) => setRawCaseText(e.target.value)}
                   placeholder="Ej.: Dos hermanos heredaron una casa en Guadalajara. Uno quiere venderla ya porque tiene deudas médicas y el otro vive ahí con su familia y no quiere salirse..."
-                  className="w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="w-full rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3 text-xs text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                 />
               </div>
 
               {genError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div className="rounded-lg border border-[#BA1A1A]/25 bg-[#FFDAD6] px-3 py-2 text-xs text-[#93000A]">
                   {genError}
                 </div>
               )}
@@ -624,7 +827,7 @@ export default function Lobby({
               <button
                 type="submit"
                 disabled={isGenerating}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#006A63] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#00524C] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isGenerating ? (
                   <>
@@ -634,7 +837,7 @@ export default function Lobby({
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" />
-                    Generar Caso e Iniciar Simulación
+                    Generar caso e iniciar
                   </>
                 )}
               </button>
@@ -642,23 +845,23 @@ export default function Lobby({
           </section>
 
           {/* Past Sessions / Reports History */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-5">
+          <section className="rounded-2xl border border-[#DFD9D4] bg-white p-5 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <History className="h-5 w-5 text-slate-700" />
+                <History className="h-5 w-5 text-[#5E1700]" />
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Historial Reciente de Avances
+                  <h2 className="font-display text-base font-semibold text-[#1B1C1A]">
+                    Historial reciente
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Cada evaluación archivada reinicia el caso desde cero
+                  <p className="text-xs text-[#55423D]">
+                    Últimas evaluaciones archivadas
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onOpenHistory}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-2.5 py-1.5 text-[11px] font-semibold text-[#1B1C1A] hover:bg-[#EFEEEB]"
               >
                 Ver todo
                 <ArrowRight className="h-3 w-3" />
@@ -667,7 +870,7 @@ export default function Lobby({
 
             <div className="mt-4 space-y-2.5">
               {pastSessions.filter((s) => s.evaluation).length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-[#DFD9D4] bg-[#FBF9F6] p-6 text-center text-xs text-[#7A655F]">
                   Aún no has completado ninguna evaluación. Tus boletas de 20 criterios aparecerán aquí.
                 </div>
               ) : (
@@ -683,13 +886,13 @@ export default function Lobby({
                         key={session.id}
                         type="button"
                         onClick={() => onOpenPastEvaluation(session)}
-                        className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-left transition hover:border-slate-300 hover:bg-slate-100/70"
+                        className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#DFD9D4] bg-[#FBF9F6] p-3 text-left transition hover:border-[#89726C]/60 hover:bg-[#F5F3F0]"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold text-slate-900">
+                          <p className="truncate text-xs font-semibold text-[#1B1C1A]">
                             {session.mediationCase.titulo}
                           </p>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
+                          <p className="mt-0.5 text-[11px] text-[#55423D]">
                             {session.mediationCase.materia} ·{" "}
                             {calc?.formulaType ?? "Evaluada"} ·{" "}
                             {new Date(session.updatedAt).toLocaleDateString(
@@ -700,10 +903,10 @@ export default function Lobby({
                         {calc && (
                           <div className="shrink-0 text-right">
                             <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums ${
                                 calc.approved
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-red-100 text-red-700"
+                                  ? "bg-[#DCFCE7] text-[#14532D]"
+                                  : "bg-[#FFDAD6] text-[#93000A]"
                               }`}
                             >
                               <Award className="h-3 w-3" />

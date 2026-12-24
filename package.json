@@ -1,6 +1,8 @@
 {
   "name": "simulador-mediacion-lgmasc",
   "version": "1.0.0",
+  "description": "Simulador web de entrenamiento práctico en mediación MASC (México · LGMASC) con avatares IA por voz, Rotafolio Digital, Convenio, Guía sincronizada, Base RAG pgvector y evaluación con la Rúbrica Oficial de 20 Criterios.",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -13,6 +15,7 @@
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
     "lucide-react": "^0.511.0",
+    "msedge-tts": "^2.1.1",
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

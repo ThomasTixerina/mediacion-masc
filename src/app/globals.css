@@ -1,14 +1,26 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+@theme inline {
+  --font-sans: var(--font-dm-sans), "DM Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-fraunces), "Fraunces", Georgia, ui-serif, serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html,
   body {
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #fbf9f6;
+    color: #1b1c1a;
+  }
+
+  ::selection {
+    background-color: #d8f3ef;
+    color: #004d47;
+  }
+
+  :where(button, a, [role="button"], input, select, textarea, summary):focus-visible {
+    outline: 2px solid #006a63;
+    outline-offset: 2px;
   }
 }
 
@@ -57,7 +69,7 @@
 
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #1b1c1a !important;
     font-size: 11px !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;

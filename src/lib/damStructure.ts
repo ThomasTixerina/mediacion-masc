@@ -37,6 +37,7 @@ export interface DamSubitemDefinition {
   code: string;
   label: string;
   example: string;
+  requiredForAdvance?: boolean;
 }
 
 export interface DamSectionDefinition {
@@ -93,14 +94,15 @@ export const DAM_SECTIONS: readonly DamSectionDefinition[] = [
         code: "1.2.1",
         label: "Nombre y años de experiencia",
         example:
-          "Ahora me presento con ustedes. Soy la mediadora Rubí Sandoval, tengo más de diez años de experiencia en mediación en materia civil, mercantil y familiar...",
+          "Ahora me presento con ustedes. Soy la persona facilitadora [Nombre], tengo [X] años de experiencia en mediación en materia civil, mercantil y familiar...",
       },
       {
         key: "s1_2_2",
         code: "1.2.2",
-        label: "Adscripción a un centro de mediación",
+        label:
+          "Adscripción a un centro de mediación (público gratuito o privado con honorarios)",
         example:
-          "...y estoy adscrita a un centro de mediación privado llamado Asociación Internacional de Diálogos de Paz.",
+          "...y estoy adscrito(a) a [Centro público de MASC del PJNL, donde el servicio es gratuito / centro de mediación privado [Nombre del centro], con los honorarios previamente informados y acordados].",
       },
     ],
   },
@@ -158,9 +160,9 @@ export const DAM_SECTIONS: readonly DamSectionDefinition[] = [
       {
         key: "s1_4_2",
         code: "1.4.2",
-        label: "Confidencialidad",
+        label: "Confidencialidad (y excepción legal Art. 6 fr. IV LGMASC)",
         example:
-          "El proceso es confidencial. Lo que aquí se diga no podrá utilizarse fuera de esta mesa de mediación, para que puedan expresarse con confianza. Por eso, antes de iniciar, firmaremos un acuerdo de confidencialidad.",
+          "El proceso es confidencial. Lo que aquí se diga no podrá utilizarse fuera de esta mesa de mediación, para que puedan expresarse con confianza; por eso, antes de iniciar, firmaremos un acuerdo de confidencialidad. Excepción legal expresa (Art. 6 fr. IV LGMASC): la confidencialidad no aplica si se advierte un delito en comisión o de consumación inminente, o un riesgo a la integridad de niñas, niños o adolescentes.",
       },
       {
         key: "s1_4_3",
@@ -276,6 +278,7 @@ export const DAM_SECTIONS: readonly DamSectionDefinition[] = [
         label: "Espacio para dudas y resolución de las mismas",
         example:
           "Antes de comenzar, ¿hay alguna duda sobre lo que acabo de comentarles? Con gusto la resolvemos ahora.",
+        requiredForAdvance: true,
       },
       {
         key: "s1_7_2",
@@ -283,6 +286,7 @@ export const DAM_SECTIONS: readonly DamSectionDefinition[] = [
         label: "Verificación de que las partes comprendieron el procedimiento",
         example:
           "Quiero confirmar que quedó claro en qué consiste el proceso de mediación, sus principios, las reglas de convivencia y el tema de la confidencialidad. ¿Están de acuerdo en respetar estas reglas y en firmar el acuerdo de confidencialidad?",
+        requiredForAdvance: true,
       },
       {
         key: "s1_7_3",
@@ -291,6 +295,7 @@ export const DAM_SECTIONS: readonly DamSectionDefinition[] = [
           "Verificación expresa, con cada parte, de su participación voluntaria",
         example:
           "Por último, necesito preguntarles a cada uno por separado. A usted, [nombre], ¿participa en esta mediación de manera voluntaria y desea que iniciemos el proceso? Y a usted, [nombre], ¿participa también de manera voluntaria y desea que iniciemos? Muy bien. Entonces, con la voluntad de ambos, damos inicio a la sesión de mediación.",
+        requiredForAdvance: true,
       },
     ],
   },

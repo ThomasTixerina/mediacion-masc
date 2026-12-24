@@ -10,29 +10,35 @@ export const FLASH_MODEL_CANDIDATES = [
   process.env.GEMINI_FLASH_MODEL,
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
-  "gemini-4-hydrogen",
+  "gemini-3-flash-preview",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
 ].filter((m): m is string => Boolean(m && m.trim()));
 
 export const TRANSCRIBE_MODEL_CANDIDATES = [
   process.env.GEMINI_TRANSCRIBE_MODEL,
-  "gemini-3.5-transcribe",
+  "gemini-flash-lite-latest",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
-  "gemini-flash-lite-latest",
+  "gemini-3-flash-preview",
   "gemini-flash-latest",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
 ].filter((m): m is string => Boolean(m && m.trim()));
 
 export const PRO_MODEL_CANDIDATES = [
   process.env.GEMINI_PRO_MODEL,
-  "gemini-4-hydrogen",
-  "gemini-4-neon",
+  "gemini-3.5-flash",
+  "gemini-3.1-pro-preview",
   "gemini-pro-latest",
+  "gemini-3-flash-preview",
   "gemini-flash-latest",
 ].filter((m): m is string => Boolean(m && m.trim()));
 
 const cachedWinningModels = new Map<string, string>();
+const modelsRejectingThinkingConfig = new Set<string>();
 
 export function orderModelsWithCache(
   poolKey: string,
@@ -137,8 +143,18 @@ export function isThinkingConfigRejectedError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const status = (error as { status?: number }).status;
   const msg = String((error as { message?: string }).message ?? "").toLowerCase();
-  const isBadRequest = status === 400 || msg.includes("invalid_argument");
-  return isBadRequest && msg.includes("thinking");
+  const isBadRequest =
+    status === 400 ||
+    msg.includes("invalid_argument") ||
+    msg.includes("invalid argument");
+  if (!isBadRequest) return false;
+  // Algunos modelos (p. ej. flash-lite "latest") rechazan thinkingConfig con
+  // un 400 INVALID_ARGUMENT genérico que no menciona la palabra "thinking".
+  return (
+    msg.includes("thinking") ||
+    msg.includes("invalid_argument") ||
+    msg.includes("invalid argument")
+  );
 }
 
 export async function generateContentWithFallback(params: {
@@ -156,21 +172,26 @@ export async function generateContentWithFallback(params: {
   const startedAt = Date.now();
   let lastError: unknown;
 
-  const baseConfig: GenerateContentConfig =
+  const wantsLowLatencyThinking = Boolean(
     params.lowLatency && !params.config.thinkingConfig
+  );
+
+  for (const model of orderedModels) {
+    const useThinkingConfig =
+      wantsLowLatencyThinking && !modelsRejectingThinkingConfig.has(model);
+    const modelConfig: GenerateContentConfig = useThinkingConfig
       ? {
           ...params.config,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          thinkingConfig: { thinkingBudget: 0 },
         }
       : params.config;
 
-  for (const model of orderedModels) {
     try {
       const response = await withTimeout(
         params.ai.models.generateContent({
           model,
           contents: params.contents,
-          config: baseConfig,
+          config: modelConfig,
         }),
         timeoutMs,
         model
@@ -182,7 +203,10 @@ export async function generateContentWithFallback(params: {
         latencyMs: Date.now() - startedAt,
       };
     } catch (error) {
-      if (params.lowLatency && isThinkingConfigRejectedError(error)) {
+      if (useThinkingConfig && isThinkingConfigRejectedError(error)) {
+        // El modelo rechazó thinkingConfig (400 INVALID_ARGUMENT): memorizarlo
+        // para no repetir el 400 y reintentar de inmediato sin thinkingConfig.
+        modelsRejectingThinkingConfig.add(model);
         try {
           const retryConfig: GenerateContentConfig = { ...params.config };
           delete retryConfig.thinkingConfig;

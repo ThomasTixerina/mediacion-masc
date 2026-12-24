@@ -3,40 +3,57 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Brain,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Clock,
+  ExternalLink,
+  FileSignature,
+  FileText,
   GraduationCap,
   Headphones,
+  Lightbulb,
   Loader2,
   Lock,
+  Menu,
   MessageSquare,
   Mic,
   MicOff,
   Pause,
+  Pin,
+  PinOff,
   Play,
   Radio,
   RotateCcw,
   Scale,
   Send,
+  Settings,
+  Thermometer,
   Unlock,
   Users,
   Volume2,
   VolumeX,
-  Wrench,
   X,
   Zap,
 } from "lucide-react";
 import AvatarCard from "@/components/AvatarCard";
-import DamThermometer, {
-  getDamProgressPercent,
-  getNarrationProgressPercent,
-} from "@/components/DamThermometer";
+import DamThermometer from "@/components/DamThermometer";
 import WorkspacePanel from "@/components/WorkspacePanel";
 import {
+  canAutoAdvanceStage,
+  getNextPendingSubitem,
+  getStageProgress,
+  normalizeStageChecklists,
+  syncLegacyNarrationChecklist,
+  type StageNumber,
+} from "@/lib/stageStructure";
+import {
   createSpeechRecognition,
+  isCurrentlySpeaking,
   isSTTSupported,
   speakAvatarMessage,
   speakAvatarQueue,
@@ -47,19 +64,26 @@ import { normalizeMediationText, pickSafeCleanedText } from "@/lib/textClean";
 import {
   MEDIATION_STAGES,
   type AvatarState,
+  type CaucusMemory,
   type CaucusTarget,
   type ChatMessage,
   type ChatRoomResponse,
   type ConvenioState,
   type DamChecklist,
   type Difficulty,
+  type InitialStage,
+  type InstitutionMode,
   type MediationCase,
   type NarrationChecklist,
+  type NewTurnPayload,
   type Recipient,
   type RotafolioState,
+  type StageAlerts,
+  type StageChecklists,
 } from "@/types/mediation";
 
 interface MediationRoomProps {
+  sessionId?: string;
   mediationCase: MediationCase;
   difficulty: Difficulty;
   durationMinutes: 20 | 40 | 60;
@@ -67,8 +91,17 @@ interface MediationRoomProps {
   currentStage: number;
   tutorMode: boolean;
   solicitante?: "avatarA" | "avatarB";
+  initialStage?: InitialStage;
+  institutionMode?: InstitutionMode;
+  noAgreementScenario?: boolean;
+  firstSpeaker?: "avatarA" | "avatarB" | null;
   damChecklist: DamChecklist;
   narrationChecklist: NarrationChecklist;
+  stageChecklists?: StageChecklists;
+  stageAlerts?: StageAlerts;
+  caucusMemory?: CaucusMemory;
+  sessionRollingSummary?: string | null;
+  triggeredGauntletIds?: string[];
   avatarAState: AvatarState;
   avatarBState: AvatarState;
   messages: ChatMessage[];
@@ -79,15 +112,7 @@ interface MediationRoomProps {
   onTickSecond: () => void;
   onStageChange: (stage: number) => void;
   onToggleTutorMode: () => void;
-  onNewTurn: (params: {
-    mediatorMessage: ChatMessage;
-    avatarMessages: ChatMessage[];
-    avatarAState: AvatarState;
-    avatarBState: AvatarState;
-    suggestedStage: number;
-    damChecklist?: DamChecklist;
-    narrationChecklist?: NarrationChecklist;
-  }) => void;
+  onNewTurn: (params: NewTurnPayload) => void;
   onAppendSystemMessage: (content: string, caucusTarget: CaucusTarget) => void;
   onUpdateRotafolio: (next: RotafolioState) => void;
   onUpdateConvenio: (next: ConvenioState) => void;
@@ -96,10 +121,59 @@ interface MediationRoomProps {
   onExitToLobby: () => void;
 }
 
-const SILENCE_TRIGGER_OPTIONS = [1800, 2000, 3000] as const;
-const DEFAULT_SILENCE_TRIGGER_MS = 2000;
+const SILENCE_TRIGGER_OPTIONS = [2000, 3000, 4500] as const;
+const DEFAULT_SILENCE_TRIGGER_MS = 3000;
+
+function normalizeForSpeechCompare(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9ñ\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Removes immediate repeated 1-to-4-word loops caused by Web Speech interim bugs
+ * (e.g. "un momento un momento" -> "un momento").
+ */
+function dedupeRepeatedPhrases(text: string): string {
+  const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (words.length < 2) return text.trim();
+
+  const out = [...words];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let n = 4; n >= 1; n -= 1) {
+      for (let i = 0; i <= out.length - 2 * n; i += 1) {
+        const a = normalizeForSpeechCompare(out.slice(i, i + n).join(" "));
+        const b = normalizeForSpeechCompare(out.slice(i + n, i + 2 * n).join(" "));
+        if (a && a === b) {
+          out.splice(i + n, n);
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+  }
+  return out.join(" ").trim();
+}
+
+const SILENCE_HALLUCINATION_PHRASES = new Set([
+  "un momento",
+  "un momento por favor",
+  "gracias",
+  "subtitulos",
+  "subtitulos realizados por",
+  "musica",
+  "silencio",
+]);
 
 export default function MediationRoom({
+  sessionId,
   mediationCase,
   difficulty,
   durationMinutes,
@@ -107,8 +181,16 @@ export default function MediationRoom({
   currentStage,
   tutorMode,
   solicitante,
+  institutionMode,
+  noAgreementScenario,
+  firstSpeaker,
   damChecklist,
   narrationChecklist,
+  stageChecklists,
+  stageAlerts,
+  caucusMemory,
+  sessionRollingSummary,
+  triggeredGauntletIds,
   avatarAState,
   avatarBState,
   messages,
@@ -127,6 +209,47 @@ export default function MediationRoom({
   onResetCurrentSession,
   onExitToLobby,
 }: MediationRoomProps) {
+  const activeChecklists = useMemo(
+    () =>
+      normalizeStageChecklists(stageChecklists, damChecklist, narrationChecklist),
+    [stageChecklists, damChecklist, narrationChecklist]
+  );
+
+  const [stageWarning, setStageWarning] = useState<{
+    fromStage: number;
+    toStage: number;
+    missingCodes: string[];
+  } | null>(null);
+  const [stageAdvanceBlockedReason, setStageAdvanceBlockedReason] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (!stageWarning) return;
+    const t = window.setTimeout(() => setStageWarning(null), 10000);
+    return () => window.clearTimeout(t);
+  }, [stageWarning]);
+
+  const handleManualStageClick = useCallback(
+    (targetStage: number) => {
+      if (targetStage > currentStage && currentStage >= 1 && currentStage <= 5) {
+        const check = canAutoAdvanceStage(currentStage, activeChecklists);
+        if (!check.canAdvance && check.missingCodes.length > 0) {
+          setStageWarning({
+            fromStage: currentStage,
+            toStage: targetStage,
+            missingCodes: check.missingCodes,
+          });
+        } else {
+          setStageWarning(null);
+        }
+      } else {
+        setStageWarning(null);
+      }
+      onStageChange(targetStage);
+    },
+    [activeChecklists, currentStage, onStageChange]
+  );
   const [input, setInput] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
   const [recipient, setRecipient] = useState<Recipient>("both");
@@ -141,6 +264,7 @@ export default function MediationRoom({
 
   // Audio TTS & Mesa Viva (Hands-Free 3s VAD) states
   const [isMuted, setIsMuted] = useState(false);
+  const [useNeuralVoice, setUseNeuralVoice] = useState(true);
   const [speakingRole, setSpeakingRole] = useState<"avatarA" | "avatarB" | null>(
     null
   );
@@ -159,6 +283,92 @@ export default function MediationRoom({
     ragHitsCount?: number;
   } | null>(null);
   const [canRetrySend, setCanRetrySend] = useState(false);
+  const [showSilenceHint, setShowSilenceHint] = useState(false);
+  const silenceHintDismissedKeyRef = useRef<string | null>(null);
+
+  // Option 3 layout UI states (uncluttered rail + on-demand drawer + settings popover)
+  const [rightDrawerTab, setRightDrawerTab] = useState<
+    "termometro" | "ficha" | "rotafolio" | "convenio" | null
+  >(null);
+  const [drawerPinned, setDrawerPinned] = useState(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowSettingsMenu(false);
+        setMobileRailOpen(false);
+        if (!drawerPinned) {
+          setRightDrawerTab(null);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerPinned]);
+
+  const nextPendingStep = useMemo(
+    () =>
+      getNextPendingSubitem(currentStage, activeChecklists, {
+        nameA: mediationCase.avatarA.nombre,
+        nameB: mediationCase.avatarB.nombre,
+      }),
+    [
+      activeChecklists,
+      currentStage,
+      mediationCase.avatarA.nombre,
+      mediationCase.avatarB.nombre,
+    ]
+  );
+
+  // Automatic 12-second silence hint in Estándar mode
+  useEffect(() => {
+    if (difficulty !== "estandar" || !nextPendingStep) {
+      setShowSilenceHint(false);
+      return;
+    }
+
+    if (
+      isSending ||
+      isEvaluating ||
+      isTranscribing ||
+      isListening ||
+      speakingRole !== null ||
+      input.trim().length > 0
+    ) {
+      setShowSilenceHint(false);
+      return;
+    }
+
+    const hintKey = `${currentStage}:${messages.length}:${nextPendingStep.key}`;
+    if (silenceHintDismissedKeyRef.current === hintKey) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setShowSilenceHint(true);
+    }, 12000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    currentStage,
+    difficulty,
+    input,
+    isEvaluating,
+    isListening,
+    isSending,
+    isTranscribing,
+    messages.length,
+    nextPendingStep,
+    speakingRole,
+  ]);
+
+  const handleOpenExternalGuide = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.open("/guia", "lgmasc_guia_externa");
+    }
+  }, []);
 
   const [teachTarget, setTeachTarget] = useState<{
     messageId: string;
@@ -195,13 +405,18 @@ export default function MediationRoom({
   // VAD internal tracking refs
   const speechDetectedRef = useRef(false);
   const speechFramesRef = useRef(0);
+  const speechStartTsRef = useRef<number>(0);
+  const speechDurationMsRef = useRef<number>(0);
   const lastVoiceTimestampRef = useRef<number>(0);
   const ambientSamplesRef = useRef<number[]>([]);
   const ambientFloorRef = useRef<number>(8);
   const vadTriggeredRef = useRef(false);
+  const lastAvatarSpokenTextRef = useRef<string>("");
+  const lastAvatarFinishedAtRef = useRef<number>(0);
 
   // Optional parallel Web Speech API live preview
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const finalPreviewRef = useRef("");
   const livePreviewRef = useRef("");
 
   // Timer pause state & inline reset confirm
@@ -269,6 +484,7 @@ export default function MediationRoom({
     setSilenceProgressMs(0);
     speechDetectedRef.current = false;
     speechFramesRef.current = 0;
+    speechStartTsRef.current = 0;
     vadTriggeredRef.current = false;
   }, []);
 
@@ -365,44 +581,71 @@ export default function MediationRoom({
   const startMicrophoneRef = useRef<() => Promise<void>>(async () => {});
 
   const scheduleMesaVivaResume = useCallback(
-    (delayMs = 450) => {
+    (delayMs = 950) => {
       clearResumeTimer();
       if (!mesaVivaRef.current) return;
       resumeTimerRef.current = window.setTimeout(() => {
         resumeTimerRef.current = null;
-        if (mesaVivaRef.current) {
-          void startMicrophoneRef.current();
+        if (!mesaVivaRef.current) return;
+        // Wait if TTS audio is still playing so mic doesn't capture avatar echo
+        if (isCurrentlySpeaking()) {
+          scheduleMesaVivaResume(350);
+          return;
         }
+        void startMicrophoneRef.current();
       }, delayMs);
     },
     [clearResumeTimer]
   );
 
+  const isLikelyAvatarEcho = useCallback((candidateText: string): boolean => {
+    if (!mesaVivaRef.current) return false;
+    const elapsedSinceAvatar = performance.now() - lastAvatarFinishedAtRef.current;
+    if (elapsedSinceAvatar > 4500 || !lastAvatarSpokenTextRef.current) {
+      return false;
+    }
+    const normCandidate = normalizeForSpeechCompare(candidateText);
+    if (!normCandidate) return false;
+    const wordCount = normCandidate.split(" ").filter(Boolean).length;
+    if (wordCount > 5) return false;
+    return lastAvatarSpokenTextRef.current.includes(normCandidate);
+  }, []);
+
   const handleToggleCaucus = (target: "avatarA" | "avatarB") => {
     stopSpeaking();
     deactivateMesaViva();
     setSpeakingRole(null);
+    const getPartyName = (role: "avatarA" | "avatarB") =>
+      role === "avatarA"
+        ? mediationCase.avatarA.nombre
+        : mediationCase.avatarB.nombre;
+
     if (caucusTarget === target) {
       setCaucusTarget(null);
       setRecipient("both");
       onAppendSystemMessage(
-        `Fin de sesión privada (Caucus) con ${
-          target === "avatarA"
-            ? mediationCase.avatarA.nombre
-            : mediationCase.avatarB.nombre
-        }. Ambas partes regresan a la sesión conjunta.`,
+        `Cierre de sesión privada (caucus) con ${getPartyName(
+          target
+        )}. Ambas partes regresan a la sesión conjunta.`,
         null
       );
     } else {
+      if (caucusTarget !== null) {
+        // Switching directly A -> B or B -> A: close previous caucus FIRST with caucusTarget = null
+        onAppendSystemMessage(
+          `Cierre de sesión privada (caucus) con ${getPartyName(
+            caucusTarget
+          )}.`,
+          null
+        );
+      }
       setCaucusTarget(target);
       setRecipient(target);
       onAppendSystemMessage(
-        `Inicio de sesión privada (Caucus) exclusivamente con ${
-          target === "avatarA"
-            ? mediationCase.avatarA.nombre
-            : mediationCase.avatarB.nombre
-        }. La otra parte espera fuera de sala y no escucha esta conversación.`,
-        target
+        `Inicio de sesión privada (caucus) exclusivamente con ${getPartyName(
+          target
+        )}. La otra parte espera fuera de sala y no escucha esta conversación.`,
+        null
       );
     }
   };
@@ -412,10 +655,14 @@ export default function MediationRoom({
       role === "avatarA"
         ? mediationCase.avatarA.genero
         : mediationCase.avatarB.genero;
+    const emotion =
+      role === "avatarA" ? avatarAState.emocion : avatarBState.emocion;
     speakAvatarMessage({
       text,
       role,
       gender,
+      emotion,
+      useNeural: useNeuralVoice,
       onStart: () => setSpeakingRole(role),
       onEnd: () => setSpeakingRole(null),
     });
@@ -433,6 +680,7 @@ export default function MediationRoom({
       setMicError(null);
       setCanRetrySend(false);
       setListeningStatusNote(null);
+      setStageAdvanceBlockedReason(null);
       setIsSending(true);
       if (!customText) {
         setInput("");
@@ -469,6 +717,9 @@ export default function MediationRoom({
               resumenPublico: mediationCase.resumenPublico,
               avatarA: mediationCase.avatarA,
               avatarB: mediationCase.avatarB,
+              ...(mediationCase.temasPotencialesAgenda
+                ? { temasPotencialesAgenda: mediationCase.temasPotencialesAgenda }
+                : {}),
             },
             messages,
             mediatorInput: normalized,
@@ -480,10 +731,21 @@ export default function MediationRoom({
             avatarAState,
             avatarBState,
             solicitante,
-            damChecklist,
-            narrationChecklist,
+            firstSpeaker,
+            institutionMode,
+            noAgreementScenario,
+            damChecklist: activeChecklists.stage1,
+            narrationChecklist: syncLegacyNarrationChecklist(
+              activeChecklists.stage2
+            ),
+            stageChecklists: activeChecklists,
+            stageAlerts,
+            caucusMemory,
             lastSpeaker: lastAvatarSpeaker,
             rotafolio,
+            convenio,
+            sessionRollingSummary,
+            triggeredGauntletIds: triggeredGauntletIds ?? [],
           }),
         });
 
@@ -518,6 +780,18 @@ export default function MediationRoom({
           ),
         };
 
+        const syncedDamChecklist =
+          reply.damChecklist ?? reply.stageChecklists?.stage1;
+        const syncedNarrationChecklist =
+          reply.narrationChecklist ??
+          (reply.stageChecklists
+            ? syncLegacyNarrationChecklist(reply.stageChecklists.stage2)
+            : undefined);
+
+        if (reply.stageAdvanceBlockedReason) {
+          setStageAdvanceBlockedReason(reply.stageAdvanceBlockedReason);
+        }
+
         // Director decided mediator is mid-thought: record mediator text & update thermometer without interrupting
         if (reply.directorAction === "LISTEN_AND_WAIT") {
           onNewTurn({
@@ -526,8 +800,14 @@ export default function MediationRoom({
             avatarAState: reply.avatarAState,
             avatarBState: reply.avatarBState,
             suggestedStage: reply.suggestedStage,
-            damChecklist: reply.damChecklist,
-            narrationChecklist: reply.narrationChecklist,
+            damChecklist: syncedDamChecklist,
+            narrationChecklist: syncedNarrationChecklist,
+            stageChecklists: reply.stageChecklists,
+            stageAlerts: reply.stageAlerts,
+            caucusMemory: reply.caucusMemory,
+            firstSpeaker: reply.firstSpeaker,
+            sessionRollingSummary: reply.sessionRollingSummary,
+            triggeredGauntletIds: reply.triggeredGauntletIds,
           });
           setListeningStatusNote(
             "Las partes asienten y siguen escuchándote con atención..."
@@ -561,11 +841,20 @@ export default function MediationRoom({
           avatarAState: reply.avatarAState,
           avatarBState: reply.avatarBState,
           suggestedStage: reply.suggestedStage,
-          damChecklist: reply.damChecklist,
-          narrationChecklist: reply.narrationChecklist,
+          damChecklist: syncedDamChecklist,
+          narrationChecklist: syncedNarrationChecklist,
+          stageChecklists: reply.stageChecklists,
+          stageAlerts: reply.stageAlerts,
+          caucusMemory: reply.caucusMemory,
+          firstSpeaker: reply.firstSpeaker,
+          sessionRollingSummary: reply.sessionRollingSummary,
+          triggeredGauntletIds: reply.triggeredGauntletIds,
         });
 
         if (!isMuted) {
+          lastAvatarSpokenTextRef.current = normalizeForSpeechCompare(
+            replyList.map((item) => item.message).join(" ")
+          );
           speakAvatarQueue(
             replyList.map((item) => ({
               text: item.message,
@@ -574,18 +863,25 @@ export default function MediationRoom({
                 item.speaker === "avatarA"
                   ? mediationCase.avatarA.genero
                   : mediationCase.avatarB.genero,
+              emotion:
+                item.speaker === "avatarA"
+                  ? reply.avatarAState.emocion
+                  : reply.avatarBState.emocion,
+              useNeural: useNeuralVoice,
             })),
             {
               onRoleStart: (role) => setSpeakingRole(role),
               onComplete: () => {
                 setSpeakingRole(null);
-                // Automatically re-open mic in Mesa Viva once avatars finish speaking (Echo Guard)
-                scheduleMesaVivaResume(450);
+                lastAvatarFinishedAtRef.current = performance.now();
+                // Longer Echo Guard before reopening mic in Mesa Viva
+                scheduleMesaVivaResume(950);
               },
             }
           );
         } else {
-          scheduleMesaVivaResume(500);
+          lastAvatarFinishedAtRef.current = performance.now();
+          scheduleMesaVivaResume(600);
         }
       } catch (err) {
         const isAbort =
@@ -608,25 +904,33 @@ export default function MediationRoom({
       }
     },
     [
+      activeChecklists,
       avatarAState,
       avatarBState,
+      caucusMemory,
       caucusTarget,
+      convenio,
       currentStage,
-      damChecklist,
       difficulty,
+      firstSpeaker,
+      institutionMode,
       isEvaluating,
       isMuted,
       isSending,
       lastAvatarSpeaker,
       mediationCase,
       messages,
-      narrationChecklist,
+      noAgreementScenario,
       onNewTurn,
       recipient,
       rotafolio,
       scheduleMesaVivaResume,
+      sessionRollingSummary,
       solicitante,
+      stageAlerts,
+      triggeredGauntletIds,
       tutorMode,
+      useNeuralVoice,
     ]
   );
 
@@ -657,9 +961,12 @@ export default function MediationRoom({
     setMicError(null);
     setRoomError(null);
     setInterimTranscript("");
+    finalPreviewRef.current = "";
     livePreviewRef.current = "";
     speechDetectedRef.current = false;
     speechFramesRef.current = 0;
+    speechStartTsRef.current = 0;
+    speechDurationMsRef.current = 0;
     vadTriggeredRef.current = false;
     ambientSamplesRef.current = [];
     ambientFloorRef.current = 8;
@@ -680,7 +987,13 @@ export default function MediationRoom({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       mediaStreamRef.current = stream;
 
       // Setup live volume meter + adaptive Silence VAD for Mesa Viva
@@ -725,19 +1038,21 @@ export default function MediationRoom({
               );
             } else {
               const speechThreshold = Math.max(
-                14,
-                Math.round(ambientFloorRef.current + 9)
+                18,
+                Math.round(ambientFloorRef.current + 12)
               );
 
               if (scaled >= speechThreshold) {
                 speechFramesRef.current += 1;
                 lastVoiceTimestampRef.current = now;
-                if (!speechDetectedRef.current && speechFramesRef.current >= 6) {
+                if (!speechDetectedRef.current && speechFramesRef.current >= 12) {
                   speechDetectedRef.current = true;
+                  speechStartTsRef.current = now;
                   setHasSpokenInTurn(true);
                   setListeningStatusNote(null);
                 }
                 if (speechDetectedRef.current) {
+                  speechDurationMsRef.current = now - speechStartTsRef.current;
                   setSilenceProgressMs(0);
                 }
               } else if (
@@ -750,15 +1065,25 @@ export default function MediationRoom({
                 setSilenceProgressMs(Math.min(triggerMs, silentFor));
 
                 if (silentFor >= triggerMs) {
-                  vadTriggeredRef.current = true;
-                  sendAfterStopRef.current = true;
-                  if (
-                    mediaRecorderRef.current &&
-                    mediaRecorderRef.current.state !== "inactive"
-                  ) {
-                    mediaRecorderRef.current.stop();
+                  // Ignore ultra-short transient noise (< 350ms speech)
+                  if (speechDurationMsRef.current < 350) {
+                    speechDetectedRef.current = false;
+                    speechFramesRef.current = 0;
+                    speechStartTsRef.current = 0;
+                    speechDurationMsRef.current = 0;
+                    setHasSpokenInTurn(false);
+                    setSilenceProgressMs(0);
+                  } else {
+                    vadTriggeredRef.current = true;
+                    sendAfterStopRef.current = true;
+                    if (
+                      mediaRecorderRef.current &&
+                      mediaRecorderRef.current.state !== "inactive"
+                    ) {
+                      mediaRecorderRef.current.stop();
+                    }
+                    return;
                   }
-                  return;
                 }
               }
             }
@@ -795,18 +1120,51 @@ export default function MediationRoom({
       recorder.onstop = async () => {
         const shouldSend = sendAfterStopRef.current;
         sendAfterStopRef.current = false;
-        const fallbackPreview = livePreviewRef.current.trim();
+        const capturedSpeechMs = speechDurationMsRef.current;
+        const finalPreview = dedupeRepeatedPhrases(
+          normalizeMediationText(finalPreviewRef.current.trim())
+        );
+        const fallbackPreview = dedupeRepeatedPhrases(
+          normalizeMediationText(livePreviewRef.current.trim())
+        );
         const chunks = audioChunksRef.current;
         const blobType = recorder.mimeType || "audio/webm";
         cleanupAudioHardware();
 
-        // Opción A (0 ms): si Web Speech ya captó texto claro al enviar, ir directo a /api/chat-room
-        const cleanedPreview = normalizeMediationText(fallbackPreview);
-        if (shouldSend && cleanedPreview.length >= 2) {
+        const isSilenceHallucination = (txt: string) => {
+          if (!mesaVivaRef.current) return false;
+          const norm = normalizeForSpeechCompare(txt);
+          if (!norm) return true;
+          if (
+            capturedSpeechMs < 1500 &&
+            SILENCE_HALLUCINATION_PHRASES.has(norm)
+          ) {
+            return true;
+          }
+          return false;
+        };
+
+        // Fast path (0 ms) only when Web Speech has clear, non-trivial text (>= 2 words or final >= 5 chars)
+        const fastPreviewWords = fallbackPreview.split(/\s+/).filter(Boolean);
+        const canUseFastPreview =
+          shouldSend &&
+          (fastPreviewWords.length >= 2 || finalPreview.length >= 5);
+
+        if (canUseFastPreview) {
+          const bestPreview =
+            finalPreview.length >= 5 ? finalPreview : fallbackPreview;
+          if (
+            isLikelyAvatarEcho(bestPreview) ||
+            isSilenceHallucination(bestPreview)
+          ) {
+            setInterimTranscript("");
+            scheduleMesaVivaResume(450);
+            return;
+          }
           const existingInput = inputRef.current.trim();
           const merged = existingInput
-            ? `${existingInput} ${cleanedPreview}`
-            : cleanedPreview;
+            ? `${existingInput} ${bestPreview}`
+            : bestPreview;
           setInput("");
           setInterimTranscript("");
           void handleSendRef.current(merged);
@@ -814,15 +1172,22 @@ export default function MediationRoom({
         }
 
         if (chunks.length === 0) {
-          if (cleanedPreview && shouldSend) {
-            void handleSendRef.current(cleanedPreview);
-          } else {
-            scheduleMesaVivaResume(400);
-          }
+          scheduleMesaVivaResume(400);
           return;
         }
 
         const audioBlob = new Blob(chunks, { type: blobType });
+        // Skip tiny silence/click clips before hitting /api/transcribe
+        if (
+          shouldSend &&
+          audioBlob.size < 3200 &&
+          finalPreview.split(/\s+/).filter(Boolean).length < 2
+        ) {
+          setInterimTranscript("");
+          scheduleMesaVivaResume(400);
+          return;
+        }
+
         setIsTranscribing(true);
         setMicError(null);
 
@@ -847,14 +1212,20 @@ export default function MediationRoom({
             );
           }
 
-          const finalText = normalizeMediationText(
-            String(data.transcript || fallbackPreview || "")
+          const finalText = dedupeRepeatedPhrases(
+            normalizeMediationText(
+              String(data.transcript || finalPreview || fallbackPreview || "")
+            )
           );
-          if (!finalText) {
+          if (
+            !finalText ||
+            isLikelyAvatarEcho(finalText) ||
+            isSilenceHallucination(finalText)
+          ) {
             if (mesaVivaRef.current) {
-              // No clear speech detected in hands-free mode: resume listening silently
-              scheduleMesaVivaResume(350);
-            } else {
+              // No clear speech or avatar echo detected in hands-free mode: resume listening silently
+              scheduleMesaVivaResume(450);
+            } else if (!finalText) {
               setMicError(
                 "No se detectó voz clara en la grabación. Verifica que tu micrófono no esté silenciado en Windows e intenta hablar más cerca."
               );
@@ -874,9 +1245,14 @@ export default function MediationRoom({
             setInput(merged);
           }
         } catch (err) {
-          if (cleanedPreview && shouldSend) {
+          if (
+            fallbackPreview &&
+            shouldSend &&
+            !isLikelyAvatarEcho(fallbackPreview) &&
+            !isSilenceHallucination(fallbackPreview)
+          ) {
             setInput("");
-            void handleSendRef.current(cleanedPreview);
+            void handleSendRef.current(fallbackPreview);
           } else {
             const isAbort =
               err instanceof DOMException && err.name === "AbortError";
@@ -913,12 +1289,25 @@ export default function MediationRoom({
           const rec = createSpeechRecognition();
           if (rec) {
             rec.onresult = (event) => {
-              let full = "";
+              const finalParts: string[] = [];
+              const interimParts: string[] = [];
               for (let i = 0; i < event.results.length; i++) {
-                full += event.results[i][0].transcript;
+                const res = event.results[i];
+                const piece = res[0]?.transcript?.trim();
+                if (!piece) continue;
+                if (res.isFinal) {
+                  finalParts.push(piece);
+                } else {
+                  interimParts.push(piece);
+                }
               }
-              livePreviewRef.current = full.trim();
-              setInterimTranscript(full.trim());
+              const finalJoined = dedupeRepeatedPhrases(finalParts.join(" "));
+              const combined = dedupeRepeatedPhrases(
+                [...finalParts, ...interimParts].join(" ")
+              );
+              finalPreviewRef.current = finalJoined;
+              livePreviewRef.current = combined;
+              setInterimTranscript(combined);
             };
             rec.onerror = () => {
               // Silently ignored; MediaRecorder + Gemini /api/transcribe is primary
@@ -952,7 +1341,12 @@ export default function MediationRoom({
         );
       }
     }
-  }, [cleanupAudioHardware, clearResumeTimer, scheduleMesaVivaResume]);
+  }, [
+    cleanupAudioHardware,
+    clearResumeTimer,
+    isLikelyAvatarEcho,
+    scheduleMesaVivaResume,
+  ]);
 
   useEffect(() => {
     startMicrophoneRef.current = startMicrophone;
@@ -997,13 +1391,34 @@ export default function MediationRoom({
     .padStart(2, "0")}:${(recordingSeconds % 60).toString().padStart(2, "0")}`;
 
   const silenceSecDisplay = (silenceProgressMs / 1000).toFixed(1);
+  const currentStageProgress = getStageProgress(
+    currentStage as StageNumber,
+    activeChecklists
+  );
+  const rotafolioCount =
+    rotafolio.agendaItems.length + rotafolio.optionMatrix.length;
+  const toggleDrawerTab = (
+    tab: "termometro" | "ficha" | "rotafolio" | "convenio"
+  ) => {
+    setRightDrawerTab((prev) => (prev === tab ? null : tab));
+    setMobileRailOpen(false);
+  };
+  const drawerTitleMap: Record<
+    "termometro" | "ficha" | "rotafolio" | "convenio",
+    string
+  > = {
+    termometro: "Termómetro de Avance",
+    ficha: "Ficha del Caso",
+    rotafolio: "Rotafolio Digital",
+    convenio: "Borrador de Convenio",
+  };
 
-  return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#F8FAFC]">
-      {/* Top Institutional Bar */}
-      <header className="shrink-0 border-b border-slate-800 bg-[#0F172A] px-4 py-2.5 text-white">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
+  const renderRailContent = () => (
+    <div className="flex h-full flex-col justify-between gap-6 p-4">
+      <div className="flex flex-col gap-5 overflow-y-auto">
+        {/* Exit & Case Identity */}
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1011,115 +1426,472 @@ export default function MediationRoom({
                 deactivateMesaViva();
                 onExitToLobby();
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#55423D] transition hover:text-[#1B1C1A]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Lobby
+              <span>Lobby</span>
             </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 uppercase">
-                  {mediationCase.materia}
+            <button
+              type="button"
+              onClick={() => setMobileRailOpen(false)}
+              className="rounded-md p-1 text-[#55423D] hover:bg-[#EFEEEB] lg:hidden"
+              aria-label="Cerrar menú lateral"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex flex-col gap-2">
+            <h1 className="font-display text-lg font-semibold leading-snug text-[#1B1C1A]">
+              {mediationCase.titulo}
+            </h1>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded-full bg-[#D8F3EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#004D47]">
+                {mediationCase.materia}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  difficulty === "gauntlet"
+                    ? "bg-[#FEF3C7] text-[#78350F]"
+                    : "bg-[#EFEEEB] text-[#55423D]"
+                }`}
+              >
+                {difficulty === "gauntlet" ? "Gauntlet" : "Estándar"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 6-Stage Vertical Progress Navigation */}
+        <nav aria-label="Etapas de mediación" className="flex flex-col gap-1">
+          <div className="mb-1 flex items-center justify-between px-1 text-[11px] font-medium text-[#55423D]">
+            <span>
+              Etapa {currentStage} ·{" "}
+              {MEDIATION_STAGES.find((s) => s.id === currentStage)?.short ?? ""}
+            </span>
+            <span className="font-mono tabular-nums text-[#5E1700]">
+              {currentStageProgress.pct}%
+            </span>
+          </div>
+          {MEDIATION_STAGES.map((stage) => {
+            const isCurrent = stage.id === currentStage;
+            const isCompleted = stage.id < currentStage;
+            const stageProg = getStageProgress(
+              stage.id as StageNumber,
+              activeChecklists
+            );
+            return (
+              <button
+                key={stage.id}
+                type="button"
+                onClick={() => {
+                  handleManualStageClick(stage.id);
+                  setMobileRailOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition ${
+                  isCurrent
+                    ? "border border-[#DFD9D4] bg-white font-semibold text-[#5E1700] shadow-2xs"
+                    : "border border-transparent text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {(isCompleted || stageProg.isComplete) && (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#006A63]" />
+                  )}
+                  <span className="truncate">{stage.label}</span>
                 </span>
                 <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                    difficulty === "gauntlet"
-                      ? "bg-amber-500/20 text-amber-300"
-                      : "bg-slate-700 text-slate-300"
+                  className={`shrink-0 font-mono text-[11px] tabular-nums ${
+                    isCurrent
+                      ? "font-semibold text-[#5E1700]"
+                      : stageProg.isComplete
+                        ? "text-[#006A63]"
+                        : "text-[#7A655F]"
                   }`}
                 >
-                  {difficulty === "gauntlet" ? "Gauntlet" : "Estándar"}
+                  {stageProg.pct}%
                 </span>
-              </div>
-              <h1 className="truncate text-sm font-bold text-white">
-                {mediationCase.titulo}
-              </h1>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Support Tools & Guía Paso a Paso */}
+        <div className="flex flex-col gap-1 border-t border-[#DFD9D4] pt-4">
+          <span className="mb-1 px-2 text-[10px] font-semibold tracking-wider text-[#7A655F] uppercase">
+            Herramientas
+          </span>
+
+          {tutorMode && (
+            <button
+              type="button"
+              onClick={() => {
+                handleOpenExternalGuide();
+                setMobileRailOpen(false);
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#1B1C1A] transition hover:bg-[#EFEEEB]"
+              title="Abrir guía paso a paso sincronizada en otra pestaña"
+            >
+              <span className="flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-[#006A63]" />
+                <span>Guía Paso a Paso</span>
+              </span>
+              <ExternalLink className="h-3 w-3 text-[#7A655F]" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => toggleDrawerTab("termometro")}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+              rightDrawerTab === "termometro"
+                ? "bg-white text-[#5E1700] ring-1 ring-[#DFD9D4]"
+                : "text-[#1B1C1A] hover:bg-[#EFEEEB]"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Thermometer className="h-4 w-4 text-[#5E1700]" />
+              <span>Termómetro de Avance</span>
+            </span>
+            <span className="rounded-full bg-[#EFEEEB] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#55423D] tabular-nums">
+              {currentStageProgress.pct}%
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleDrawerTab("rotafolio")}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+              rightDrawerTab === "rotafolio"
+                ? "bg-white text-[#5E1700] ring-1 ring-[#DFD9D4]"
+                : "text-[#1B1C1A] hover:bg-[#EFEEEB]"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <ClipboardList className="h-4 w-4 text-[#55423D]" />
+              <span>Rotafolio</span>
+            </span>
+            {rotafolioCount > 0 && (
+              <span className="rounded-full bg-[#D8F3EF] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#004D47] tabular-nums">
+                {rotafolioCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleDrawerTab("convenio")}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+              rightDrawerTab === "convenio"
+                ? "bg-white text-[#5E1700] ring-1 ring-[#DFD9D4]"
+                : "text-[#1B1C1A] hover:bg-[#EFEEEB]"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <FileSignature className="h-4 w-4 text-[#55423D]" />
+              <span>Convenio</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleDrawerTab("ficha")}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+              rightDrawerTab === "ficha"
+                ? "bg-white text-[#5E1700] ring-1 ring-[#DFD9D4]"
+                : "text-[#1B1C1A] hover:bg-[#EFEEEB]"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-[#55423D]" />
+              <span>Ficha del Caso</span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom Reset Control */}
+      <div className="shrink-0 pt-2">
+        {confirmReset ? (
+          <div className="flex flex-col gap-2 rounded-lg border border-[#B45309]/40 bg-[#FEF3C7] p-2.5 text-xs">
+            <span className="font-semibold text-[#78350F]">
+              ¿Reiniciar sesión desde cero?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  deactivateMesaViva();
+                  setConfirmReset(false);
+                  setInput("");
+                  setInterimTranscript("");
+                  setCaucusTarget(null);
+                  setRecipient("both");
+                  onResetCurrentSession();
+                }}
+                className="flex-1 rounded-md bg-[#5E1700] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#7C2D12]"
+              >
+                Sí, reiniciar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="rounded-md border border-[#DFD9D4] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
+              >
+                No
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            disabled={isEvaluating || isSending}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3 py-2 text-xs font-semibold text-[#55423D] transition hover:bg-[#EFEEEB] hover:text-[#1B1C1A] disabled:opacity-50"
+            title="Reiniciar esta simulación desde cero sin guardar"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reiniciar</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="relative flex h-dvh overflow-hidden bg-[#FBF9F6] text-[#1B1C1A]">
+      {/* Left Vertical Navigation Rail (Desktop) */}
+      <aside
+        aria-label="Etapas y herramientas"
+        className="hidden w-64 shrink-0 border-r border-[#DFD9D4] bg-[#F5F3F0] lg:flex lg:flex-col"
+      >
+        {renderRailContent()}
+      </aside>
+
+      {/* Mobile Slide-Over Rail */}
+      {mobileRailOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden">
+          <button
+            type="button"
+            aria-label="Cerrar menú"
+            onClick={() => setMobileRailOpen(false)}
+            className="fixed inset-0 bg-[#1B1C1A]/30 backdrop-blur-[1px]"
+          />
+          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-[#DFD9D4] bg-[#F5F3F0] shadow-lg">
+            {renderRailContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Center Stage */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Clean Minimal Top Bar */}
+        <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[#DFD9D4] bg-[#FBF9F6] px-3 py-2 sm:gap-3 sm:px-6 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileRailOpen(true)}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DFD9D4] bg-white text-[#1B1C1A] hover:bg-[#F5F3F0] lg:hidden"
+              aria-label="Abrir etapas y herramientas"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTutorMode}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition sm:gap-1.5 sm:px-3 ${
+                tutorMode
+                  ? "border-[#006A63]/25 bg-[#D8F3EF] text-[#004D47] hover:bg-[#BCEBE4]"
+                  : "border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB]"
+              }`}
+              title={`${tutorMode ? "Desactivar" : "Activar"} pistas pedagógicas en vivo (Tutor ${tutorMode ? "ON" : "OFF"})`}
+            >
+              <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">Tutor: {tutorMode ? "ON" : "OFF"}</span>
+              <span className="sm:hidden">Tutor</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!isMuted) {
+                  stopSpeaking();
+                  setSpeakingRole(null);
+                }
+                setIsMuted((m) => !m);
+              }}
+              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition sm:inline-flex ${
+                isMuted
+                  ? "border-[#B45309]/30 bg-[#FEF3C7] text-[#78350F]"
+                  : "border-[#DFD9D4] bg-[#EFEEEB] text-[#1B1C1A] hover:bg-[#E4E2DF]"
+              }`}
+              title={
+                isMuted ? "Activar voz de avatares" : "Silenciar voz de avatares"
+              }
+            >
+              {isMuted ? (
+                <VolumeX className="h-3.5 w-3.5" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 text-[#006A63]" />
+              )}
+              <span>
+                {isMuted
+                  ? "Silenciado"
+                  : `Voz ON · ${useNeuralVoice ? "Neural MX" : "Local"}`}
+              </span>
+            </button>
+
+            {/* Compact Settings Popover */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowSettingsMenu((v) => !v)}
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                  showSettingsMenu
+                    ? "border-[#5E1700]/40 bg-white text-[#5E1700]"
+                    : "border-[#DFD9D4] bg-[#F5F3F0] text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
+                }`}
+                title="Ajustes de voz, silencio y telemetría"
+                aria-label="Abrir ajustes de sala"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+
+              {showSettingsMenu && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Cerrar ajustes"
+                    onClick={() => setShowSettingsMenu(false)}
+                    className="fixed inset-0 z-20 cursor-default"
+                  />
+                  <div className="absolute left-0 top-10 z-30 w-72 rounded-xl border border-[#DFD9D4] bg-white p-3.5 shadow-lg">
+                    <div className="flex items-center justify-between border-b border-[#DFD9D4] pb-2">
+                      <span className="text-xs font-semibold text-[#1B1C1A]">
+                        Ajustes de audio y sala
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowSettingsMenu(false)}
+                        className="rounded p-0.5 text-[#7A655F] hover:bg-[#F5F3F0]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="mt-3 space-y-3 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-[#55423D]">
+                          Salida de voz
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!isMuted) {
+                              stopSpeaking();
+                              setSpeakingRole(null);
+                            }
+                            setIsMuted((m) => !m);
+                          }}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold ${
+                            isMuted
+                              ? "border-[#B45309]/30 bg-[#FEF3C7] text-[#78350F]"
+                              : "border-[#006A63]/30 bg-[#D8F3EF] text-[#004D47]"
+                          }`}
+                        >
+                          {isMuted ? "Silenciado" : "Voz ON"}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-[#55423D]">
+                          Motor de voz
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isMuted}
+                          onClick={() => {
+                            stopSpeaking();
+                            setSpeakingRole(null);
+                            setUseNeuralVoice((v) => !v);
+                          }}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40 ${
+                            useNeuralVoice
+                              ? "border-[#006A63]/30 bg-[#D8F3EF] text-[#004D47]"
+                              : "border-[#DFD9D4] bg-[#F5F3F0] text-[#1B1C1A]"
+                          }`}
+                        >
+                          {useNeuralVoice ? "Voz Neural MX" : "Voz Navegador"}
+                        </button>
+                      </div>
+
+                      <div>
+                        <span className="mb-1.5 block font-medium text-[#55423D]">
+                          Pausa de silencio (Mesa Viva)
+                        </span>
+                        <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] p-0.5 font-mono text-[11px] font-semibold">
+                          {SILENCE_TRIGGER_OPTIONS.map((ms) => (
+                            <button
+                              key={ms}
+                              type="button"
+                              onClick={() => setSilenceTriggerMs(ms)}
+                              className={`rounded-md py-1 transition ${
+                                silenceTriggerMs === ms
+                                  ? "bg-[#006A63] text-white"
+                                  : "text-[#55423D] hover:text-[#1B1C1A]"
+                              }`}
+                            >
+                              {(ms / 1000).toFixed(1)}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {lastTurnTelemetry && (
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#DFD9D4] pt-2.5">
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-[#D8F3EF] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#004D47] tabular-nums"
+                            title={
+                              lastTurnTelemetry.modelUsed
+                                ? `Modelo: ${lastTurnTelemetry.modelUsed}`
+                                : "Latencia del último turno"
+                            }
+                          >
+                            <Zap className="h-3 w-3" />
+                            {(lastTurnTelemetry.latencyMs / 1000).toFixed(1)}s
+                          </span>
+                          {typeof lastTurnTelemetry.ragHitsCount === "number" &&
+                            lastTurnTelemetry.ragHitsCount > 0 && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#E0EFF8] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#00334F] tabular-nums">
+                                <Brain className="h-3 w-3" />
+                                RAG · {lastTurnTelemetry.ragHitsCount}
+                              </span>
+                            )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
-          {/* Right Controls: Mesa Viva, VAD, Latency, Timer, Tutor Toggle, Mute, Evaluate */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Mesa Viva Hands-Free Button + Configurable VAD Silence */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handleToggleMesaViva}
-                disabled={isEvaluating}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                  mesaVivaActive
-                    ? "border-red-400/80 bg-red-600 text-white shadow-xs hover:bg-red-700"
-                    : "border-emerald-400/60 bg-emerald-600/25 text-emerald-200 hover:bg-emerald-600/40"
-                }`}
-                title={`Activa escucha continua manos libres: al hacer ${(silenceTriggerMs / 1000).toFixed(1)}s de silencio, los avatares responden automáticamente y el micrófono se reactiva solo.`}
-              >
-                <Headphones className="h-3.5 w-3.5" />
-                <span>
-                  {mesaVivaActive
-                    ? "Mesa Viva: ON"
-                    : `Mesa Viva (${(silenceTriggerMs / 1000).toFixed(1)}s)`}
-                </span>
-              </button>
-
-              <div
-                className="hidden items-center rounded-lg border border-slate-700 bg-slate-800/80 p-0.5 text-[10px] font-bold sm:inline-flex"
-                title="Pausa de silencio antes de enviar en Mesa Viva"
-              >
-                {SILENCE_TRIGGER_OPTIONS.map((ms) => (
-                  <button
-                    key={ms}
-                    type="button"
-                    onClick={() => setSilenceTriggerMs(ms)}
-                    className={`rounded px-1.5 py-1 transition ${
-                      silenceTriggerMs === ms
-                        ? "bg-emerald-600 text-white"
-                        : "text-slate-300 hover:text-white"
-                    }`}
-                  >
-                    {(ms / 1000).toFixed(1)}s
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {lastTurnTelemetry && (
-              <span
-                className="hidden items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300 tabular-nums md:inline-flex"
-                title={
-                  lastTurnTelemetry.modelUsed
-                    ? `Modelo: ${lastTurnTelemetry.modelUsed}`
-                    : "Latencia del último turno"
-                }
-              >
-                <Zap className="h-3 w-3" />
-                {(lastTurnTelemetry.latencyMs / 1000).toFixed(1)}s
-              </span>
-            )}
-            {lastTurnTelemetry &&
-              typeof lastTurnTelemetry.ragHitsCount === "number" &&
-              lastTurnTelemetry.ragHitsCount > 0 && (
-                <span
-                  className="hidden items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2 py-1 text-[11px] font-bold text-indigo-200 tabular-nums md:inline-flex"
-                  title="Fragmentos oficiales y aprendizajes recuperados vía RAG en este turno"
-                >
-                  <Brain className="h-3 w-3" />
-                  RAG · {lastTurnTelemetry.ragHitsCount}
-                </span>
-              )}
-
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {/* Timer */}
             <div
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold tabular-nums ${
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 font-mono text-[11px] font-medium tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-xs ${
                 isTimeLow
-                  ? "border-amber-500/60 bg-amber-500/20 text-amber-200"
-                  : "border-slate-700 bg-slate-800 text-slate-100"
+                  ? "border-[#B45309]/40 bg-[#FEF3C7] text-[#78350F]"
+                  : "border-[#DFD9D4] bg-[#F5F3F0] text-[#1B1C1A]"
               }`}
             >
-              <Clock className="h-3.5 w-3.5" />
+              <Clock className="hidden h-3.5 w-3.5 text-[#55423D] sm:block" />
               <span>{formattedRemaining}</span>
               <button
                 type="button"
                 onClick={() => setTimerPaused((p) => !p)}
-                className="ml-1 rounded p-0.5 hover:bg-slate-700"
+                className="ml-0.5 rounded p-0.5 hover:bg-[#EFEEEB]"
                 title={timerPaused ? "Reanudar cronómetro" : "Pausar cronómetro"}
               >
                 {timerPaused ? (
@@ -1130,93 +1902,7 @@ export default function MediationRoom({
               </button>
             </div>
 
-            {/* Modo Tutor Toggle */}
-            <button
-              type="button"
-              onClick={onToggleTutorMode}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                tutorMode
-                  ? "border-emerald-500/60 bg-emerald-600/25 text-emerald-200"
-                  : "border-slate-700 bg-slate-800 text-slate-400 hover:text-slate-200"
-              }`}
-              title="Activar o desactivar pistas pedagógicas en vivo"
-            >
-              <GraduationCap className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Tutor:</span>{" "}
-              {tutorMode ? "ON" : "OFF"}
-            </button>
-
-            {/* Mute TTS */}
-            <button
-              type="button"
-              onClick={() => {
-                if (!isMuted) {
-                  stopSpeaking();
-                  setSpeakingRole(null);
-                }
-                setIsMuted((m) => !m);
-              }}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                isMuted
-                  ? "border-amber-500/40 bg-amber-500/20 text-amber-200"
-                  : "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
-              }`}
-              title={
-                isMuted ? "Activar voz de avatares" : "Silenciar voz de avatares"
-              }
-            >
-              {isMuted ? (
-                <VolumeX className="h-3.5 w-3.5" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden md:inline">
-                {isMuted ? "Silenciado" : "Voz ON"}
-              </span>
-            </button>
-
-            {/* Reset Session Button (with inline confirm) */}
-            {confirmReset ? (
-              <div className="flex items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-950/70 px-2 py-1 text-[11px]">
-                <span className="text-amber-200">¿Desde cero?</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopSpeaking();
-                    deactivateMesaViva();
-                    setConfirmReset(false);
-                    setInput("");
-                    setInterimTranscript("");
-                    setCaucusTarget(null);
-                    setRecipient("both");
-                    onResetCurrentSession();
-                  }}
-                  className="rounded bg-amber-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-amber-400"
-                >
-                  Sí
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(false)}
-                  className="rounded bg-slate-700 px-2 py-0.5 text-slate-200 hover:bg-slate-600"
-                >
-                  No
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                disabled={isEvaluating || isSending}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-50"
-                title="Reiniciar esta simulación desde cero sin guardar"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span className="hidden xl:inline">Reiniciar</span>
-              </button>
-            )}
-
-            {/* Evaluate CTA */}
+            {/* Primary Evaluate CTA */}
             <button
               type="button"
               onClick={() => {
@@ -1228,457 +1914,447 @@ export default function MediationRoom({
                 isEvaluating ||
                 messages.filter((m) => m.sender === "mediator").length === 0
               }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#5E1700] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3.5 sm:text-xs"
             >
               {isEvaluating ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Evaluando...
+                  <span className="hidden sm:inline">Evaluando...</span>
                 </>
               ) : (
                 <>
                   <ClipboardCheck className="h-3.5 w-3.5" />
-                  Finalizar y Evaluar
+                  <span className="sm:hidden">Evaluar</span>
+                  <span className="hidden sm:inline">Finalizar y Evaluar</span>
                 </>
               )}
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* 6-Stage Progress Bar + Integrated Live Thermometer */}
-        <div className="mt-2.5 flex items-center gap-1 overflow-x-auto pb-0.5">
-          {MEDIATION_STAGES.map((stage) => {
-            const isCurrent = stage.id === currentStage;
-            const isCompleted = stage.id < currentStage;
-            const damProgress =
-              stage.id === 1 ? getDamProgressPercent(damChecklist) : null;
-            const narrationProgress =
-              stage.id === 2
-                ? getNarrationProgressPercent(narrationChecklist)
-                : null;
-            const stageProgress = damProgress ?? narrationProgress;
-            return (
-              <button
-                key={stage.id}
-                type="button"
-                onClick={() => onStageChange(stage.id)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                  isCurrent
-                    ? "bg-emerald-600 text-white"
-                    : isCompleted
-                      ? "bg-slate-800 text-emerald-300 hover:bg-slate-700"
-                      : "bg-slate-800/50 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                }`}
-              >
-                {(isCompleted || (stageProgress && stageProgress.isComplete)) && (
-                  <CheckCircle2 className="h-3 w-3" />
-                )}
-                <span>{stage.label}</span>
-                {stageProgress && (
-                  <span
-                    className={`rounded px-1 py-0.2 text-[10px] font-bold ${
-                      isCurrent
-                        ? "bg-white/20 text-white"
-                        : "bg-slate-700 text-emerald-300"
-                    }`}
-                  >
-                    {stageProgress.pct}%
+        {/* Workspace Area: Center Room + Optional Pinned Right Panel */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <main className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-2.5 overflow-hidden px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3.5">
+            {stageWarning && (
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[#B45309]/35 bg-[#FEF3C7] px-3 py-1.5 text-[11px] text-[#78350F]">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                  <span>
+                    Avanzaste manualmente de Etapa {stageWarning.fromStage} a Etapa{" "}
+                    {stageWarning.toStage} con obligatorios pendientes:{" "}
+                    <strong>{stageWarning.missingCodes.join(", ")}</strong>. Esto se
+                    reflejará en la evaluación.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStageWarning(null)}
+                  className="rounded p-0.5 text-[#78350F] hover:bg-[#FDE68A]/60"
+                  aria-label="Cerrar advertencia"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Parties & Discreet Equity Bar */}
+            <section aria-label="Partes" className="shrink-0 space-y-1.5 sm:space-y-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+                <AvatarCard
+                  role="avatarA"
+                  profile={mediationCase.avatarA}
+                  state={avatarAState}
+                  avatarSeed={`${sessionId ?? mediationCase.id}:avatarA:${mediationCase.avatarA.nombre}`}
+                  isSpeaking={speakingRole === "avatarA"}
+                  isSelectedRecipient={
+                    caucusTarget === "avatarA" ||
+                    (caucusTarget === null && recipient === "avatarA")
+                  }
+                  isInCaucusWithThis={caucusTarget === "avatarA"}
+                  isExcludedByCaucus={caucusTarget === "avatarB"}
+                  participationPct={equityStats.pctA}
+                  onSelectDirect={() => setRecipient("avatarA")}
+                  onToggleCaucus={() => handleToggleCaucus("avatarA")}
+                  disabled={isSending || isEvaluating || isTranscribing}
+                />
+                <AvatarCard
+                  role="avatarB"
+                  profile={mediationCase.avatarB}
+                  state={avatarBState}
+                  avatarSeed={`${sessionId ?? mediationCase.id}:avatarB:${mediationCase.avatarB.nombre}`}
+                  isSpeaking={speakingRole === "avatarB"}
+                  isSelectedRecipient={
+                    caucusTarget === "avatarB" ||
+                    (caucusTarget === null && recipient === "avatarB")
+                  }
+                  isInCaucusWithThis={caucusTarget === "avatarB"}
+                  isExcludedByCaucus={caucusTarget === "avatarA"}
+                  participationPct={equityStats.pctB}
+                  onSelectDirect={() => setRecipient("avatarB")}
+                  onToggleCaucus={() => handleToggleCaucus("avatarB")}
+                  disabled={isSending || isEvaluating || isTranscribing}
+                />
+              </div>
+
+              <div className="flex items-center gap-2 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-2.5 py-1.5 text-[11px] sm:flex-wrap sm:justify-between sm:gap-2 sm:px-3">
+                <div className="flex shrink-0 items-center gap-1.5 font-medium text-[#55423D]">
+                  <Scale className="h-3.5 w-3.5 text-[#5E1700]" />
+                  <span className="hidden sm:inline">Equidad de palabra</span>
+                  <span className="sm:hidden">Equidad</span>
+                  {equityStats.imbalanced && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#B45309] sm:hidden"
+                      aria-label="Desbalance de participación"
+                    />
+                  )}
+                </div>
+                <div className="flex min-w-[60px] flex-1 items-center gap-2">
+                  <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-[#E4E2DF]">
+                    <div
+                      className="bg-[#5E1700] transition-all duration-500"
+                      style={{ width: `${equityStats.pctA}%` }}
+                    />
+                    <div
+                      className="bg-[#00334F] transition-all duration-500"
+                      style={{ width: `${equityStats.pctB}%` }}
+                    />
+                  </div>
+                </div>
+                <span className="hidden font-mono text-[11px] font-medium text-[#1B1C1A] tabular-nums sm:inline">
+                  {mediationCase.avatarA.nombre.split(" ")[0]} {equityStats.pctA}%
+                  {" / "}
+                  {mediationCase.avatarB.nombre.split(" ")[0]} {equityStats.pctB}%
+                </span>
+                <span className="shrink-0 font-mono text-[10px] font-medium text-[#1B1C1A] tabular-nums sm:hidden">
+                  {equityStats.pctA}/{equityStats.pctB}
+                </span>
+                {equityStats.imbalanced && (
+                  <span className="hidden rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-semibold text-[#78350F] sm:inline">
+                    Desbalance — invita a la otra parte
                   </span>
                 )}
-              </button>
-            );
-          })}
-        </div>
-
-        <DamThermometer
-          checklist={damChecklist}
-          narrationChecklist={narrationChecklist}
-          currentStage={currentStage}
-        />
-      </header>
-
-      {/* Mobile Tab Switcher */}
-      <div className="grid shrink-0 grid-cols-2 border-b border-slate-200 bg-white p-1.5 lg:hidden">
-        <button
-          type="button"
-          onClick={() => setMobileView("sala")}
-          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold ${
-            mobileView === "sala"
-              ? "bg-slate-900 text-white"
-              : "text-slate-600"
-          }`}
-        >
-          <MessageSquare className="h-3.5 w-3.5" />
-          Sala de Mediación
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileView("panel")}
-          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold ${
-            mobileView === "panel"
-              ? "bg-slate-900 text-white"
-              : "text-slate-600"
-          }`}
-        >
-          <Wrench className="h-3.5 w-3.5" />
-          Ficha / Rotafolio / Convenio
-        </button>
-      </div>
-
-      {/* Main Responsive Split: 65% Room / 35% Workspace on Desktop */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-3 sm:p-4 lg:flex-row">
-        {/* LEFT: SALA DE MEDIACIÓN (65%) */}
-        <section
-          className={`min-h-0 flex-col gap-2.5 overflow-hidden lg:flex lg:w-[65%] ${
-            mobileView === "sala" ? "flex flex-1" : "hidden"
-          }`}
-        >
-          {/* Avatars Row + Equity Monitor + DAM Thermometer */}
-          <div className="shrink-0 space-y-2">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <AvatarCard
-                role="avatarA"
-                profile={mediationCase.avatarA}
-                state={avatarAState}
-                isSpeaking={speakingRole === "avatarA"}
-                isSelectedRecipient={
-                  caucusTarget === "avatarA" ||
-                  (caucusTarget === null && recipient === "avatarA")
-                }
-                isInCaucusWithThis={caucusTarget === "avatarA"}
-                isExcludedByCaucus={caucusTarget === "avatarB"}
-                participationPct={equityStats.pctA}
-                onSelectDirect={() => setRecipient("avatarA")}
-                onToggleCaucus={() => handleToggleCaucus("avatarA")}
-                disabled={isSending || isEvaluating || isTranscribing}
-              />
-              <AvatarCard
-                role="avatarB"
-                profile={mediationCase.avatarB}
-                state={avatarBState}
-                isSpeaking={speakingRole === "avatarB"}
-                isSelectedRecipient={
-                  caucusTarget === "avatarB" ||
-                  (caucusTarget === null && recipient === "avatarB")
-                }
-                isInCaucusWithThis={caucusTarget === "avatarB"}
-                isExcludedByCaucus={caucusTarget === "avatarA"}
-                participationPct={equityStats.pctB}
-                onSelectDirect={() => setRecipient("avatarB")}
-                onToggleCaucus={() => handleToggleCaucus("avatarB")}
-                disabled={isSending || isEvaluating || isTranscribing}
-              />
-            </div>
-
-            {/* Equity Monitor Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-[11px] shadow-2xs">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-700">
-                <Scale className="h-3.5 w-3.5 text-emerald-700" />
-                Monitor de Equidad:
               </div>
-              <div className="flex min-w-[180px] flex-1 items-center gap-2">
-                <span className="font-bold text-slate-800">
-                  {mediationCase.avatarA.nombre.split(" ")[0]}{" "}
-                  {equityStats.pctA}%
-                </span>
-                <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
-                  <div
-                    className="bg-slate-800 transition-all duration-500"
-                    style={{ width: `${equityStats.pctA}%` }}
-                  />
-                  <div
-                    className="bg-emerald-600 transition-all duration-500"
-                    style={{ width: `${equityStats.pctB}%` }}
-                  />
-                </div>
-                <span className="font-bold text-emerald-800">
-                  {equityStats.pctB}%{" "}
-                  {mediationCase.avatarB.nombre.split(" ")[0]}
-                </span>
-              </div>
-              {equityStats.imbalanced && (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                  Desbalance detectado — invita a la otra parte
-                </span>
-              )}
-            </div>
-          </div>
+            </section>
 
-          {/* Active Caucus Banner */}
-          {caucusTarget && (
-            <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-950">
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 shrink-0 text-indigo-700" />
-                <span>
-                  <strong>Sesión Privada (Caucus) activa</strong> con{" "}
-                  <strong>
-                    {caucusTarget === "avatarA"
-                      ? mediationCase.avatarA.nombre
-                      : mediationCase.avatarB.nombre}
-                  </strong>
-                  . Lo conversado aquí es confidencial y la otra parte no lo
-                  escucha.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleToggleCaucus(caucusTarget)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-800"
-              >
-                <Unlock className="h-3 w-3" />
-                Volver a Conjunta
-              </button>
-            </div>
-          )}
-
-          {/* Chat Transcript Container */}
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              {hasApiKey === false && (
-                <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                  <strong>Aviso:</strong> <code>GEMINI_API_KEY</code> no está
-                  configurada en el servidor. Configúrala en{" "}
-                  <code>.env.local</code> para recibir respuestas en vivo.
-                </div>
-              )}
-
-              {messages.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center py-4 text-center">
-                  <div className="rounded-full bg-emerald-50 p-3 text-emerald-700">
-                    <Users className="h-6 w-6" />
-                  </div>
-                  <h2 className="mt-2.5 text-sm font-bold text-slate-900">
-                    Ambas partes están sentadas y listas para escucharte
-                  </h2>
-                  <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-600">
-                    Activa <strong>Mesa Viva (Manos Libres)</strong> para hablar
-                    tu DAM con total naturalidad: cada vez que hagas{" "}
-                    <strong>3 segundos de silencio</strong> después de preguntar
-                    o cerrar una idea,{" "}
+            {/* Active Caucus Banner */}
+            {caucusTarget && (
+              <div className="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-[#00334F]/25 bg-[#E0EFF8] px-3.5 py-2 text-xs text-[#00334F]">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 shrink-0" />
+                  <span>
+                    <strong>Sesión Privada (Caucus) activa</strong> con{" "}
                     <strong>
-                      {mediationCase.avatarA.nombre.split(" ")[0]} y{" "}
-                      {mediationCase.avatarB.nombre.split(" ")[0]}
-                    </strong>{" "}
-                    responderán automáticamente en voz alta y el Termómetro del
-                    DAM irá marcando tu avance.
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                    {!mesaVivaActive ? (
-                      <button
-                        type="button"
-                        onClick={handleToggleMesaViva}
-                        disabled={isSending || isEvaluating || isTranscribing}
-                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
-                      >
-                        <Headphones className="h-4 w-4" />
-                        Activar Mesa Viva (Manos Libres · 3s silencio)
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleToggleMesaViva}
-                        className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-red-700"
-                      >
-                        <MicOff className="h-4 w-4" />
-                        Pausar Mesa Viva
-                      </button>
-                    )}
-                  </div>
+                      {caucusTarget === "avatarA"
+                        ? mediationCase.avatarA.nombre
+                        : mediationCase.avatarB.nombre}
+                    </strong>
+                    . Lo conversado aquí es confidencial.
+                  </span>
                 </div>
-              ) : (
-                messages.map((msg) => {
-                  if (msg.sender === "system") {
+                <button
+                  type="button"
+                  onClick={() => handleToggleCaucus(caucusTarget)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#00334F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#00446A]"
+                >
+                  <Unlock className="h-3 w-3" />
+                  Volver a Conjunta
+                </button>
+              </div>
+            )}
+
+            {/* Live Transcript Card */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#DFD9D4] bg-white">
+              <div className="flex-1 space-y-3 overflow-y-auto p-3 sm:p-5">
+                {hasApiKey === false && (
+                  <div className="rounded-lg border border-[#B45309]/30 bg-[#FEF3C7] p-3 text-xs text-[#78350F]">
+                    <strong>Aviso:</strong> <code>GEMINI_API_KEY</code> no está
+                    configurada en el servidor. Configúrala en{" "}
+                    <code>.env.local</code> para recibir respuestas en vivo.
+                  </div>
+                )}
+
+                {messages.length === 0 ? (
+                  <div className="flex min-h-full flex-col items-center justify-center py-4 text-center sm:py-6">
+                    <div className="rounded-full bg-[#D8F3EF] p-2.5 text-[#006A63] sm:p-3.5">
+                      <Users className="h-5 w-5 sm:h-6 sm:w-6" />
+                    </div>
+                    <h2 className="mt-2.5 font-display text-base font-semibold text-[#1B1C1A] sm:mt-3 sm:text-lg">
+                      Ambas partes están listas para escucharte
+                    </h2>
+                    <p className="mt-1.5 max-w-md text-[11px] leading-relaxed text-[#55423D] sm:mt-1.5 sm:text-xs">
+                      Activa <strong>Mesa Viva (Manos Libres)</strong> para hablar
+                      con naturalidad: tras{" "}
+                      <strong className="font-mono text-[#1B1C1A]">
+                        {(silenceTriggerMs / 1000).toFixed(1)}s
+                      </strong>{" "}
+                      de silencio,{" "}
+                      <strong>
+                        {mediationCase.avatarA.nombre.split(" ")[0]} y{" "}
+                        {mediationCase.avatarB.nombre.split(" ")[0]}
+                      </strong>{" "}
+                      responderán automáticamente en voz alta.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 sm:mt-4">
+                      {!mesaVivaActive ? (
+                        <button
+                          type="button"
+                          onClick={handleToggleMesaViva}
+                          disabled={isSending || isEvaluating || isTranscribing}
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#006A63] px-4 py-2 text-[11px] font-semibold text-white transition hover:bg-[#00524C] disabled:opacity-50 sm:px-5 sm:py-2.5 sm:text-xs"
+                        >
+                          <Headphones className="h-4 w-4" />
+                          Activar Mesa Viva (
+                          {(silenceTriggerMs / 1000).toFixed(1)}s silencio)
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleToggleMesaViva}
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#BA1A1A] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#93000A]"
+                        >
+                          <MicOff className="h-4 w-4" />
+                          Pausar Mesa Viva
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  messages.map((msg) => {
+                    if (msg.sender === "system") {
+                      return (
+                        <div
+                          key={msg.id}
+                          className="flex items-center justify-center py-1"
+                        >
+                          <span className="rounded-full border border-[#00334F]/15 bg-[#E0EFF8] px-3 py-1 text-[11px] font-medium text-[#00334F]">
+                            {msg.content}
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    const isMediator = msg.sender === "mediator";
+                    const isAvatarA = msg.sender === "avatarA";
+                    const senderName = isMediator
+                      ? "Mediador"
+                      : isAvatarA
+                        ? mediationCase.avatarA.nombre
+                        : mediationCase.avatarB.nombre;
+
+                    if (isMediator) {
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col gap-1 border-l-2 py-1 pl-3.5 ${
+                            msg.isCaucus
+                              ? "border-[#00334F]"
+                              : "border-[#5E1700]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                msg.isCaucus
+                                  ? "text-[#00334F]"
+                                  : "text-[#5E1700]"
+                              }`}
+                            >
+                              {senderName}
+                              {msg.isCaucus && " · Caucus"}
+                              {msg.recipient !== "both"
+                                ? ` → ${
+                                    msg.recipient === "avatarA"
+                                      ? mediationCase.avatarA.nombre.split(" ")[0]
+                                      : mediationCase.avatarB.nombre.split(" ")[0]
+                                  }`
+                                : ""}
+                            </span>
+                          </div>
+                          <p className="max-w-prose whitespace-pre-wrap text-sm leading-relaxed text-[#1B1C1A]">
+                            {msg.content}
+                          </p>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={msg.id}
-                        className="flex items-center justify-center py-1"
-                      >
-                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-[11px] font-medium text-indigo-800">
-                          {msg.content}
-                        </span>
-                      </div>
-                    );
-                  }
-
-                  const isMediator = msg.sender === "mediator";
-                  const isAvatarA = msg.sender === "avatarA";
-                  const senderName = isMediator
-                    ? "Tú (Persona Facilitadora)"
-                    : isAvatarA
-                      ? mediationCase.avatarA.nombre
-                      : mediationCase.avatarB.nombre;
-
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col ${
-                        isMediator ? "items-end" : "items-start"
-                      }`}
-                    >
-                      <div
-                        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-2xs ${
-                          isMediator
-                            ? msg.isCaucus
-                              ? "rounded-br-sm bg-indigo-900 text-white"
-                              : "rounded-br-sm bg-[#0F172A] text-white"
-                            : msg.isCaucus
-                              ? "rounded-bl-sm border border-indigo-200 bg-indigo-50/70 text-slate-900"
-                              : isAvatarA
-                                ? "rounded-bl-sm border border-slate-200 bg-slate-50 text-slate-900"
-                                : "rounded-bl-sm border border-emerald-200/80 bg-emerald-50/40 text-slate-900"
+                        className={`rounded-xl p-3.5 ${
+                          msg.isCaucus
+                            ? "border border-[#00334F]/20 bg-[#E0EFF8]/50"
+                            : "bg-[#F5F3F0]"
                         }`}
                       >
                         <div className="mb-1 flex items-center justify-between gap-3">
-                          <span
-                            className={`text-[10px] font-bold tracking-wide uppercase ${
-                              isMediator ? "text-slate-300" : "text-slate-500"
-                            }`}
-                          >
+                          <span className="text-xs font-semibold text-[#1B1C1A]">
                             {senderName}
-                            {msg.isCaucus && " · Caucus"}
-                            {isMediator && msg.recipient !== "both"
-                              ? ` → ${
-                                  msg.recipient === "avatarA"
-                                    ? mediationCase.avatarA.nombre.split(" ")[0]
-                                    : mediationCase.avatarB.nombre.split(" ")[0]
-                                }`
-                              : ""}
+                            {msg.isCaucus && (
+                              <span className="ml-1.5 text-[10px] font-medium text-[#00334F]">
+                                · Caucus privado
+                              </span>
+                            )}
                           </span>
 
-                          {!isMediator && (
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTeachTarget({
-                                    messageId: msg.id,
-                                    senderName,
-                                    excerpt: msg.content.slice(0, 500),
-                                  });
-                                  setTeachStage(currentStage);
-                                  setTeachKind("avatar_correction");
-                                  setTeachTitle(
-                                    `Ajuste Etapa ${currentStage} (${senderName.split(" ")[0]})`
-                                  );
-                                  setTeachLesson("");
-                                  setTeachFeedback(null);
-                                }}
-                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50"
-                                title="Enseñar o corregir a la IA sobre este turno"
-                              >
-                                <Brain className="h-3 w-3" />
-                                <span className="hidden sm:inline">Enseñar / Corregir</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handlePlayMessageAudio(
-                                    isAvatarA ? "avatarA" : "avatarB",
-                                    msg.content
-                                  )
-                                }
-                                className="rounded p-0.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
-                                title="Reproducir voz de esta intervención"
-                              >
-                                <Volume2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )}
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTeachTarget({
+                                  messageId: msg.id,
+                                  senderName,
+                                  excerpt: msg.content.slice(0, 500),
+                                });
+                                setTeachStage(currentStage);
+                                setTeachKind("avatar_correction");
+                                setTeachTitle(
+                                  `Ajuste Etapa ${currentStage} (${senderName.split(" ")[0]})`
+                                );
+                                setTeachLesson("");
+                                setTeachFeedback(null);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[#55423D] transition hover:bg-white hover:text-[#00334F]"
+                              title="Enseñar o corregir a la IA sobre este turno"
+                            >
+                              <Brain className="h-3 w-3" />
+                              <span className="hidden sm:inline">
+                                Enseñar / Corregir
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePlayMessageAudio(
+                                  isAvatarA ? "avatarA" : "avatarB",
+                                  msg.content
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[#55423D] transition hover:bg-white hover:text-[#006A63]"
+                              title="Reproducir voz de esta intervención"
+                            >
+                              <Volume2 className="h-3.5 w-3.5" />
+                              <span className="hidden sm:inline">Audio</span>
+                            </button>
+                          </div>
                         </div>
-                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                        <p className="max-w-prose whitespace-pre-wrap text-sm leading-relaxed text-[#1B1C1A]">
+                          {msg.content}
+                        </p>
 
-                        {!isMediator && msg.detectedTechnique && (
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-1.5">
-                            <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                        {msg.detectedTechnique && (
+                          <div className="mt-2.5">
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD9D4] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#006A63]">
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
                               Técnica detectada: {msg.detectedTechnique}
                             </span>
                           </div>
                         )}
                       </div>
-                    </div>
-                  );
-                })
-              )}
+                    );
+                  })
+                )}
 
-              {listeningStatusNote && !isSending && !isTranscribing && (
-                <div className="flex items-center justify-center py-1">
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200">
-                    {listeningStatusNote}
-                  </span>
-                </div>
-              )}
-
-              {isTranscribing && (
-                <div className="flex items-center justify-between gap-2 text-xs text-indigo-700">
-                  <div className="flex items-center gap-2">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Transcribiendo tu voz con respaldo Gemini (es-MX)...</span>
+                {listeningStatusNote && !isSending && !isTranscribing && (
+                  <div className="flex items-center justify-center py-1">
+                    <span className="rounded-full border border-[#006A63]/20 bg-[#D8F3EF] px-3 py-1 text-[11px] font-medium text-[#004D47]">
+                      {listeningStatusNote}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCancelActiveRequest}
-                    className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
-                  >
-                    <X className="h-3 w-3" />
-                    Cancelar
-                  </button>
-                </div>
-              )}
+                )}
 
-              {isSending && (
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                  <div className="flex items-center gap-2">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                {isTranscribing && (
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#00334F]">
+                    <div className="flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Transcribiendo tu voz con respaldo Gemini (es-MX)...</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCancelActiveRequest}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#DFD9D4] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
+                    >
+                      <X className="h-3 w-3" />
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+
+                {isSending && (
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#55423D]">
+                    <div className="flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#006A63]" />
+                      <span>
+                        {caucusTarget
+                          ? `${
+                              caucusTarget === "avatarA"
+                                ? mediationCase.avatarA.nombre
+                                : mediationCase.avatarB.nombre
+                            } te escuchó y está respondiendo en privado...`
+                          : "Las partes te escucharon y están respondiendo..."}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCancelActiveRequest}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#DFD9D4] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
+                    >
+                      <X className="h-3 w-3" />
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+
+                <div ref={chatEndRef} />
+              </div>
+
+              {/* Stage Advance Blocked Notice */}
+              {tutorMode && stageAdvanceBlockedReason && (
+                <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#B45309]/25 bg-[#FEF3C7] px-4 py-1.5 text-[11px] text-[#78350F]">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
                     <span>
-                      {caucusTarget
-                        ? `${
-                            caucusTarget === "avatarA"
-                              ? mediationCase.avatarA.nombre
-                              : mediationCase.avatarB.nombre
-                          } te escuchó y está respondiendo en privado...`
-                        : "Las partes te escucharon y están respondiendo..."}
+                      <strong className="font-semibold">
+                        Avance automático retenido:{" "}
+                      </strong>
+                      {stageAdvanceBlockedReason}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={handleCancelActiveRequest}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    onClick={() => setStageAdvanceBlockedReason(null)}
+                    className="rounded p-0.5 text-[#78350F] hover:bg-[#FDE68A]/60"
+                    aria-label="Cerrar aviso"
                   >
-                    <X className="h-3 w-3" />
-                    Cancelar
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               )}
 
-              <div ref={chatEndRef} />
-            </div>
-
-            {/* Live Tutor Hint Bar */}
-            {tutorMode && latestTutorHint && (
-              <div className="shrink-0 border-t border-emerald-200 bg-emerald-50/90 px-4 py-2 text-xs text-emerald-950">
-                <div className="flex items-start gap-2">
-                  <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-                  <div>
-                    <span className="font-bold">Pista del Tutor: </span>
-                    <span>{latestTutorHint.hint}</span>
+              {/* Live Tutor Hint Banner */}
+              {tutorMode && latestTutorHint && (
+                <div className="shrink-0 border-t border-[#006A63]/15 bg-[#D8F3EF] px-4 py-2 text-xs text-[#004D47]">
+                  <div className="flex items-start gap-2">
+                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[#006A63]" />
+                    <div>
+                      <span className="font-semibold">Pista del Tutor: </span>
+                      <span>{latestTutorHint.hint}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Live Mesa Viva / Mic Capture Banner with Real Audio Volume Meter & 3s Countdown */}
-            {(isListening || (mesaVivaActive && speakingRole)) && (
-              <div
-                className={`shrink-0 border-t px-4 py-2 text-xs ${
-                  speakingRole
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-                    : "border-red-200 bg-red-50/95 text-red-950"
-                }`}
-              >
-                {speakingRole ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-semibold text-emerald-800">
-                      <Volume2 className="h-4 w-4 animate-pulse" />
+              {/* Live Mesa Viva / Mic Capture Banner */}
+              {(isListening || (mesaVivaActive && speakingRole)) && (
+                <div
+                  className={`shrink-0 border-t px-4 py-2 text-xs ${
+                    speakingRole
+                      ? "border-[#006A63]/20 bg-[#D8F3EF]/80 text-[#004D47]"
+                      : "border-[#BA1A1A]/20 bg-[#FFDAD6]/70 text-[#93000A]"
+                  }`}
+                >
+                  {speakingRole ? (
+                    <div className="flex items-center gap-2 font-medium">
+                      <Volume2 className="h-4 w-4 animate-pulse text-[#006A63]" />
                       <span>
                         Mesa Viva en pausa anti-eco mientras habla{" "}
                         <strong>
@@ -1686,122 +2362,220 @@ export default function MediationRoom({
                             ? mediationCase.avatarA.nombre
                             : mediationCase.avatarB.nombre}
                         </strong>{" "}
-                        — tu micrófono se reactivará automáticamente al terminar.
+                        — tu micrófono se reactivará solo.
                       </span>
                     </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2.5 font-bold text-red-700">
-                        <span className="relative flex h-2.5 w-2.5">
-                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
-                          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
-                        </span>
-                        <Radio className="h-3.5 w-3.5" />
-                        <span>
-                          {mesaVivaActive
-                            ? hasSpokenInTurn
-                              ? silenceProgressMs > 300
-                                ? `Pausa detectada (${silenceSecDisplay}s / ${(silenceTriggerMs / 1000).toFixed(1)}s)...`
-                                : `Mesa Viva captando tu voz (${formattedRecTime})`
-                              : "Mesa Viva activa — empieza a hablar cuando quieras"
-                            : `Grabando (${formattedRecTime})`}
-                        </span>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 font-semibold">
+                          <span className="relative flex h-2 w-2">
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#BA1A1A] opacity-75" />
+                            <span className="relative inline-flex h-2 w-2 rounded-full bg-[#BA1A1A]" />
+                          </span>
+                          <Radio className="h-3.5 w-3.5" />
+                          <span>
+                            {mesaVivaActive
+                              ? hasSpokenInTurn
+                                ? silenceProgressMs > 300
+                                  ? `Pausa detectada (${silenceSecDisplay}s / ${(silenceTriggerMs / 1000).toFixed(1)}s)...`
+                                  : `Mesa Viva captando (${formattedRecTime})`
+                                : "Mesa Viva activa — habla cuando quieras"
+                              : `Grabando (${formattedRecTime})`}
+                          </span>
 
-                        {/* Live mic audio level bar */}
-                        <div
-                          className="flex h-2.5 w-20 items-center overflow-hidden rounded-full bg-red-200"
-                          title="Nivel de entrada del micrófono"
-                        >
                           <div
-                            className="h-full rounded-full bg-red-600 transition-all duration-75"
-                            style={{ width: `${Math.max(6, audioLevel)}%` }}
-                          />
+                            className="flex h-2 w-20 items-center overflow-hidden rounded-full bg-white/80"
+                            title="Nivel de entrada del micrófono"
+                          >
+                            <div
+                              className="h-full rounded-full bg-[#BA1A1A] transition-all duration-75"
+                              style={{ width: `${Math.max(6, audioLevel)}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center gap-2">
-                        {!mesaVivaActive && (
+                        <div className="flex items-center gap-2">
+                          {!mesaVivaActive && (
+                            <button
+                              type="button"
+                              onClick={() => stopRecording(false)}
+                              className="rounded-md border border-[#BA1A1A]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#93000A] hover:bg-[#F5F3F0]"
+                            >
+                              Solo transcribir
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => stopRecording(false)}
-                            className="rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                            onClick={() => stopRecording(true)}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#006A63] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#00524C]"
                           >
-                            Solo transcribir
+                            <Send className="h-3 w-3" />
+                            Enviar ahora
+                          </button>
+                        </div>
+                      </div>
+                      {interimTranscript && (
+                        <p className="mt-1.5 rounded-md bg-white/85 px-2.5 py-1 text-[11px] italic text-[#1B1C1A]">
+                          Vista previa: &ldquo;{interimTranscript}&rdquo;
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Mic / Room Error Banner */}
+              {(micError || roomError) && (
+                <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#BA1A1A]/20 bg-[#FFDAD6] px-4 py-2 text-xs text-[#93000A]">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#BA1A1A]" />
+                    <span>{micError ?? roomError}</span>
+                  </div>
+                  {canRetrySend && lastFailedTextRef.current && !isSending && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const retryText = lastFailedTextRef.current;
+                        if (retryText) {
+                          void handleSend(retryText);
+                        }
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#BA1A1A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#93000A]"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reintentar
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Voice-First Composer */}
+            <section className="shrink-0 rounded-xl border border-[#DFD9D4] bg-white p-2.5 sm:p-3">
+              {/* Silence Hint Card (Modo Estándar) */}
+              {difficulty === "estandar" &&
+                showSilenceHint &&
+                nextPendingStep && (
+                  <div className="mb-2.5 rounded-lg border border-[#006A63]/20 bg-[#D8F3EF]/80 p-2.5 text-xs text-[#004D47]">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2">
+                        <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[#006A63]" />
+                        <div>
+                          <p className="font-semibold">
+                            Pista de continuidad · {nextPendingStep.code}{" "}
+                            {nextPendingStep.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] italic">
+                            &ldquo;{nextPendingStep.example}&rdquo;
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {tutorMode && (
+                          <button
+                            type="button"
+                            onClick={handleOpenExternalGuide}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#006A63]/25 bg-white px-2 py-1 text-[10px] font-semibold text-[#004D47] hover:bg-[#F5F3F0]"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            /guia
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => stopRecording(true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-emerald-700"
+                          onClick={() => {
+                            silenceHintDismissedKeyRef.current = `${currentStage}:${messages.length}:${nextPendingStep.key}`;
+                            setShowSilenceHint(false);
+                          }}
+                          className="rounded p-1 text-[#004D47] hover:bg-white/60"
+                          aria-label="Cerrar pista"
                         >
-                          <Send className="h-3 w-3" />
-                          Enviar ahora
+                          <X className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
-                    {interimTranscript && (
-                      <p className="mt-1.5 rounded bg-white/80 px-2.5 py-1 text-[11px] italic text-slate-700">
-                        Vista previa en vivo: &ldquo;{interimTranscript}&rdquo;
-                      </p>
-                    )}
-                  </>
+                  </div>
                 )}
-              </div>
-            )}
 
-            {/* Mic / Room Error Banner */}
-            {(micError || roomError) && (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-800">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-                  <span>{micError ?? roomError}</span>
-                </div>
-                {canRetrySend && lastFailedTextRef.current && !isSending && (
+              {/* Top Controls Row */}
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const retryText = lastFailedTextRef.current;
-                      if (retryText) {
-                        void handleSend(retryText);
-                      }
-                    }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                    onClick={handleToggleMesaViva}
+                    disabled={isEvaluating}
+                    className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                      mesaVivaActive
+                        ? "bg-[#BA1A1A] text-white hover:bg-[#93000A]"
+                        : "bg-[#D8F3EF] text-[#004D47] hover:bg-[#BCEBE4]"
+                    }`}
+                    title={`Escucha continua manos libres (${(silenceTriggerMs / 1000).toFixed(1)}s de silencio)`}
                   >
-                    <RotateCcw className="h-3 w-3" />
-                    Reintentar envío
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        mesaVivaActive ? "bg-white" : "bg-[#006A63]"
+                      }`}
+                    />
+                    <span>
+                      {mesaVivaActive
+                        ? "Mesa Viva: ON"
+                        : `Mesa Viva (${(silenceTriggerMs / 1000).toFixed(1)}s)`}
+                    </span>
                   </button>
-                )}
-              </div>
-            )}
 
-            {/* Composer */}
-            <div className="shrink-0 border-t border-slate-200 bg-slate-50 p-3">
-              {/* Recipient Selector */}
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="font-semibold text-slate-500">
+                  <button
+                    type="button"
+                    onClick={handleToggleManualMic}
+                    disabled={isSending || isEvaluating || isTranscribing}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition ${
+                      isListening || mesaVivaActive
+                        ? "bg-[#BA1A1A] hover:bg-[#93000A]"
+                        : "bg-[#006A63] hover:bg-[#00524C]"
+                    } disabled:opacity-50`}
+                    title={
+                      mesaVivaActive
+                        ? "Pausar Mesa Viva"
+                        : isListening
+                          ? "Detener grabación"
+                          : "Grabar intervención manual"
+                    }
+                  >
+                    {isListening || mesaVivaActive ? (
+                      <>
+                        <MicOff className="h-3.5 w-3.5" />
+                        <span>{mesaVivaActive ? "Pausar" : "Detener"}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>Hablar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="hidden font-medium text-[#55423D] sm:inline">
                     Dirigido a:
                   </span>
                   {caucusTarget ? (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 font-bold text-white">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#00334F] px-2.5 py-1 font-semibold text-white">
                       <Lock className="h-3 w-3" />
                       Solo{" "}
                       {caucusTarget === "avatarA"
-                        ? mediationCase.avatarA.nombre
-                        : mediationCase.avatarB.nombre}{" "}
-                      (Caucus)
+                        ? mediationCase.avatarA.nombre.split(" ")[0]
+                        : mediationCase.avatarB.nombre.split(" ")[0]}
                     </span>
                   ) : (
-                    <>
+                    <div className="inline-flex items-center gap-0.5 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] p-0.5">
                       <button
                         type="button"
                         onClick={() => setRecipient("both")}
-                        className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        className={`rounded-md px-2.5 py-1 font-medium transition ${
                           recipient === "both"
-                            ? "bg-slate-900 text-white"
-                            : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                            ? "border border-[#DFD9D4] bg-white font-semibold text-[#5E1700]"
+                            : "text-[#55423D] hover:text-[#1B1C1A]"
                         }`}
                       >
                         Ambos
@@ -1809,73 +2583,56 @@ export default function MediationRoom({
                       <button
                         type="button"
                         onClick={() => setRecipient("avatarA")}
-                        className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        className={`rounded-md px-2.5 py-1 font-medium transition ${
                           recipient === "avatarA"
-                            ? "bg-slate-900 text-white"
-                            : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                            ? "border border-[#DFD9D4] bg-white font-semibold text-[#5E1700]"
+                            : "text-[#55423D] hover:text-[#1B1C1A]"
                         }`}
                       >
-                        {mediationCase.avatarA.nombre.split(" ")[0]} (Parte A)
+                        {mediationCase.avatarA.nombre.split(" ")[0]}
                       </button>
                       <button
                         type="button"
                         onClick={() => setRecipient("avatarB")}
-                        className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        className={`rounded-md px-2.5 py-1 font-medium transition ${
                           recipient === "avatarB"
-                            ? "bg-slate-900 text-white"
-                            : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                            ? "border border-[#DFD9D4] bg-white font-semibold text-[#5E1700]"
+                            : "text-[#55423D] hover:text-[#1B1C1A]"
                         }`}
                       >
-                        {mediationCase.avatarB.nombre.split(" ")[0]} (Parte B)
+                        {mediationCase.avatarB.nombre.split(" ")[0]}
                       </button>
-                    </>
+                    </div>
+                  )}
+
+                  {difficulty === "estandar" && nextPendingStep && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        silenceHintDismissedKeyRef.current = null;
+                        setShowSilenceHint((prev) => !prev);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1 font-medium text-[#1B1C1A] transition hover:bg-[#F5F3F0]"
+                    >
+                      <Lightbulb className="h-3 w-3 text-[#006A63]" />
+                      <span>¿Qué sigue?</span>
+                    </button>
                   )}
                 </div>
               </div>
 
+              {/* Text Input Fallback Row */}
               <div className="flex items-end gap-2">
-                <button
-                  type="button"
-                  onClick={handleToggleManualMic}
-                  disabled={isSending || isEvaluating || isTranscribing}
-                  className={`inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
-                    isListening || mesaVivaActive
-                      ? "border-red-500 bg-red-600 text-white shadow-sm hover:bg-red-700"
-                      : "border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                  } disabled:opacity-50`}
-                  title={
-                    mesaVivaActive
-                      ? "Pausar Mesa Viva"
-                      : isListening
-                        ? "Detener grabación"
-                        : "Grabar intervención manual"
-                  }
-                >
-                  {isListening || mesaVivaActive ? (
-                    <>
-                      <MicOff className="h-4 w-4" />
-                      <span className="hidden sm:inline">
-                        {mesaVivaActive ? "Pausar" : "Detener"}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="h-4 w-4" />
-                      <span className="hidden sm:inline">Hablar</span>
-                    </>
-                  )}
-                </button>
-
                 <textarea
-                  rows={2}
+                  rows={1}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
                   disabled={isSending || isEvaluating || isTranscribing}
-                  placeholder={`Usa «Mesa Viva (${(silenceTriggerMs / 1000).toFixed(1)}s)» para hablar manos libres, o escribe aquí como respaldo... (Enter para enviar)`}
-                  className="max-h-28 min-h-[42px] flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none disabled:bg-slate-100"
+                  placeholder="Escribe tu intervención…"
+                  title="Presiona Enter para enviar"
+                  className="max-h-24 min-h-[40px] flex-1 resize-none rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3.5 py-2 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#5E1700] focus:bg-white focus:outline-none disabled:bg-[#F5F3F0]"
                 />
-
                 <button
                   type="button"
                   onClick={() => {
@@ -1891,58 +2648,143 @@ export default function MediationRoom({
                     isEvaluating ||
                     isTranscribing
                   }
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[#5E1700] px-4 text-xs font-semibold text-white transition hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isSending || isTranscribing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Send className="h-4 w-4" />
+                    <Send className="h-3.5 w-3.5" />
                   )}
-                  <span className="hidden sm:inline">Enviar</span>
+                  <span>Enviar</span>
                 </button>
               </div>
-            </div>
-          </div>
-        </section>
+            </section>
+          </main>
 
-        {/* RIGHT: PANEL DE TRABAJO (35%) */}
-        <aside
-          className={`min-h-0 overflow-hidden lg:block lg:w-[35%] ${
-            mobileView === "panel" ? "flex-1" : "hidden"
-          }`}
-        >
-          <WorkspacePanel
-            mediationCase={mediationCase}
-            rotafolio={rotafolio}
-            convenio={convenio}
-            damChecklist={damChecklist}
-            tutorMode={tutorMode}
-            onUpdateRotafolio={onUpdateRotafolio}
-            onUpdateConvenio={onUpdateConvenio}
-            onInsertPromptSuggestion={(example) => {
-              setInput((prev) =>
-                prev.trim() ? `${prev.trim()} ${example}` : example
-              );
-              setMobileView("sala");
-            }}
-          />
-        </aside>
+          {/* On-Demand Right Drawer (or Pinned Panel on xl) */}
+          {rightDrawerTab && (
+            <>
+              {!drawerPinned && (
+                <button
+                  type="button"
+                  aria-label="Cerrar panel"
+                  onClick={() => setRightDrawerTab(null)}
+                  className="fixed inset-0 z-30 bg-[#1B1C1A]/20 backdrop-blur-[1px] xl:bg-[#1B1C1A]/15"
+                />
+              )}
+              <aside
+                aria-label={drawerTitleMap[rightDrawerTab]}
+                className={`flex flex-col border-l border-[#DFD9D4] bg-white ${
+                  drawerPinned
+                    ? "hidden h-full w-[420px] shrink-0 xl:flex"
+                    : "fixed bottom-0 right-0 top-0 z-40 w-full max-w-[460px] shadow-xl"
+                }`}
+              >
+                <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#DFD9D4] bg-[#FBF9F6] px-4 py-3">
+                  <h2 className="font-display text-base font-semibold text-[#1B1C1A]">
+                    {drawerTitleMap[rightDrawerTab]}
+                  </h2>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDrawerPinned((p) => !p)}
+                      className={`hidden items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition xl:inline-flex ${
+                        drawerPinned
+                          ? "border-[#006A63]/30 bg-[#D8F3EF] text-[#004D47]"
+                          : "border-[#DFD9D4] bg-white text-[#55423D] hover:bg-[#F5F3F0]"
+                      }`}
+                      title={
+                        drawerPinned
+                          ? "Desanclar panel (modo flotante)"
+                          : "Anclar panel junto a la sala"
+                      }
+                    >
+                      {drawerPinned ? (
+                        <>
+                          <PinOff className="h-3 w-3" />
+                          <span>Desanclar</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pin className="h-3 w-3" />
+                          <span>Anclar</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerPinned(false);
+                        setRightDrawerTab(null);
+                      }}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
+                      aria-label="Cerrar panel"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </header>
+
+                <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                  {rightDrawerTab === "termometro" ? (
+                    <DamThermometer
+                      checklist={activeChecklists.stage1}
+                      narrationChecklist={syncLegacyNarrationChecklist(
+                        activeChecklists.stage2
+                      )}
+                      stageChecklists={activeChecklists}
+                      currentStage={currentStage}
+                      onSelectStage={handleManualStageClick}
+                      institutionMode={institutionMode}
+                      caucusMemory={caucusMemory}
+                      tutorMode={tutorMode}
+                      defaultExpanded
+                    />
+                  ) : (
+                    <WorkspacePanel
+                      mediationCase={mediationCase}
+                      rotafolio={rotafolio}
+                      convenio={convenio}
+                      damChecklist={activeChecklists.stage1}
+                      tutorMode={tutorMode}
+                      institutionMode={institutionMode}
+                      currentStage={currentStage}
+                      caucusMemory={caucusMemory}
+                      activeTabOverride={rightDrawerTab}
+                      onTabChange={(t) => setRightDrawerTab(t)}
+                      onUpdateRotafolio={onUpdateRotafolio}
+                      onUpdateConvenio={onUpdateConvenio}
+                      onInsertPromptSuggestion={(example) => {
+                        setInput((prev) =>
+                          prev.trim() ? `${prev.trim()} ${example}` : example
+                        );
+                        if (!drawerPinned) {
+                          setRightDrawerTab(null);
+                        }
+                      }}
+                    />
+                  )}
+                </div>
+              </aside>
+            </>
+          )}
+        </div>
       </div>
 
       {teachTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white rounded-t-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1C1A]/45 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#DFD9D4] bg-white shadow-2xl">
+            <div className="flex items-center justify-between rounded-t-2xl border-b border-[#DFD9D4] bg-[#F5F3F0] px-5 py-3.5">
               <div className="flex items-center gap-2">
-                <Brain className="h-4 w-4 text-indigo-300" />
-                <h3 className="text-xs font-bold">
+                <Brain className="h-4 w-4 text-[#00334F]" />
+                <h3 className="font-display text-sm font-semibold text-[#1B1C1A]">
                   Enseñar o corregir a la IA (Memoria RAG)
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setTeachTarget(null)}
-                className="rounded-md p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
+                className="rounded-md p-1 text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1992,20 +2834,22 @@ export default function MediationRoom({
               }}
               className="space-y-3 p-5"
             >
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600">
-                <span className="font-bold text-slate-800">{teachTarget.senderName}:</span>{" "}
+              <div className="rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] p-2.5 text-[11px] text-[#55423D]">
+                <span className="font-semibold text-[#1B1C1A]">
+                  {teachTarget.senderName}:
+                </span>{" "}
                 &ldquo;{teachTarget.excerpt}&rdquo;
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                  <label className="mb-1 block text-[11px] font-semibold text-[#55423D]">
                     Etapa
                   </label>
                   <select
                     value={teachStage}
                     onChange={(e) => setTeachStage(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
                   >
                     <option value={0}>Todas las etapas</option>
                     <option value={1}>Etapa 1 · DAM</option>
@@ -2017,7 +2861,7 @@ export default function MediationRoom({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                  <label className="mb-1 block text-[11px] font-semibold text-[#55423D]">
                     Tipo de ajuste
                   </label>
                   <select
@@ -2031,7 +2875,7 @@ export default function MediationRoom({
                           | "style_preference"
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-white px-2.5 py-1.5 text-xs text-[#1B1C1A]"
                   >
                     <option value="avatar_correction">Corrección de Avatar</option>
                     <option value="evaluator_rule">Criterio Evaluador</option>
@@ -2042,20 +2886,20 @@ export default function MediationRoom({
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                <label className="mb-1 block text-[11px] font-semibold text-[#55423D]">
                   Título de la regla
                 </label>
                 <input
                   type="text"
                   value={teachTitle}
                   onChange={(e) => setTeachTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-1.5 text-xs text-[#1B1C1A]"
                   required
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                <label className="mb-1 block text-[11px] font-semibold text-[#55423D]">
                   ¿Qué debió responder o evitar el avatar?
                 </label>
                 <textarea
@@ -2063,7 +2907,7 @@ export default function MediationRoom({
                   value={teachLesson}
                   onChange={(e) => setTeachLesson(e.target.value)}
                   placeholder="Ej. En DAM 1.1.3 solo responde sobre el tráfico brevemente y no cuentes todavía el conflicto."
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-[#DFD9D4] bg-white px-3 py-2 text-xs text-[#1B1C1A]"
                   required
                 />
               </div>
@@ -2072,8 +2916,8 @@ export default function MediationRoom({
                 <div
                   className={`rounded-lg px-3 py-2 text-xs ${
                     teachFeedback.type === "ok"
-                      ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
-                      : "border border-red-200 bg-red-50 text-red-800"
+                      ? "border border-[#006A63]/25 bg-[#D8F3EF] text-[#004D47]"
+                      : "border border-[#BA1A1A]/25 bg-[#FFDAD6] text-[#93000A]"
                   }`}
                 >
                   {teachFeedback.text}
@@ -2084,14 +2928,14 @@ export default function MediationRoom({
                 <button
                   type="button"
                   onClick={() => setTeachTarget(null)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-[#DFD9D4] px-3.5 py-1.5 text-xs font-semibold text-[#55423D] hover:bg-[#F5F3F0]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingTeach || !teachTitle.trim() || !teachLesson.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#00334F] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#00446A] disabled:opacity-50"
                 >
                   {isSavingTeach ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

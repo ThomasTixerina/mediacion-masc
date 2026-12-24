@@ -1,4 +1,4 @@
-import type { Gender } from "@/types/mediation";
+import type { EmotionType, Gender } from "@/types/mediation";
 
 export interface SpeechRecognitionEventLike {
   resultIndex: number;
@@ -84,32 +84,34 @@ function ensureVoicesLoaded(): void {
   }
 }
 
+function isNaturalVoice(voice: SpeechSynthesisVoice): boolean {
+  const lower = voice.name.toLowerCase();
+  return (
+    !voice.localService ||
+    lower.includes("natural") ||
+    lower.includes("online") ||
+    lower.includes("google") ||
+    lower.includes("neural")
+  );
+}
+
 function getSpanishVoices(): SpeechSynthesisVoice[] {
   if (!isTTSSupported()) return [];
   ensureVoicesLoaded();
   const allVoices =
     cachedVoices.length > 0 ? cachedVoices : window.speechSynthesis.getVoices();
 
-  const mxLocal = allVoices.filter(
-    (v) => v.localService && v.lang.toLowerCase().startsWith("es-mx")
-  );
-  const esLocal = allVoices.filter(
-    (v) =>
-      v.localService &&
-      v.lang.toLowerCase().startsWith("es") &&
-      !v.lang.toLowerCase().startsWith("es-mx")
-  );
-  const mxRemote = allVoices.filter(
-    (v) => !v.localService && v.lang.toLowerCase().startsWith("es-mx")
-  );
-  const esRemote = allVoices.filter(
-    (v) =>
-      !v.localService &&
-      v.lang.toLowerCase().startsWith("es") &&
-      !v.lang.toLowerCase().startsWith("es-mx")
-  );
+  const isEsMx = (v: SpeechSynthesisVoice) =>
+    v.lang.toLowerCase().startsWith("es-mx");
+  const isEsOther = (v: SpeechSynthesisVoice) =>
+    v.lang.toLowerCase().startsWith("es") && !isEsMx(v);
 
-  return [...mxLocal, ...esLocal, ...mxRemote, ...esRemote];
+  const mxNatural = allVoices.filter((v) => isEsMx(v) && isNaturalVoice(v));
+  const esNatural = allVoices.filter((v) => isEsOther(v) && isNaturalVoice(v));
+  const mxLocal = allVoices.filter((v) => isEsMx(v) && !isNaturalVoice(v));
+  const esLocal = allVoices.filter((v) => isEsOther(v) && !isNaturalVoice(v));
+
+  return [...mxNatural, ...esNatural, ...mxLocal, ...esLocal];
 }
 
 function matchesGenderHint(voiceName: string, gender: Gender): boolean {
@@ -184,8 +186,31 @@ export function pickAvatarVoice(
 let activeQueueToken = 0;
 let activePauseTimer: number | null = null;
 let activeWatchdogTimer: number | null = null;
-let activeResumeTimer: number | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
+let activeAudio: HTMLAudioElement | null = null;
+let activeAudioUrl: string | null = null;
+let activeTtsAbort: AbortController | null = null;
+
+function releaseActiveAudio(): void {
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio.src = "";
+      activeAudio.load();
+    } catch {
+      // Ignore cleanup errors
+    }
+    activeAudio = null;
+  }
+  if (activeAudioUrl) {
+    try {
+      URL.revokeObjectURL(activeAudioUrl);
+    } catch {
+      // Ignore
+    }
+    activeAudioUrl = null;
+  }
+}
 
 function clearSpeechTimers(): void {
   if (typeof window === "undefined") return;
@@ -197,30 +222,299 @@ function clearSpeechTimers(): void {
     window.clearTimeout(activeWatchdogTimer);
     activeWatchdogTimer = null;
   }
-  if (activeResumeTimer !== null) {
-    window.clearInterval(activeResumeTimer);
-    activeResumeTimer = null;
+}
+
+export function isCurrentlySpeaking(): boolean {
+  if (activeAudio !== null && !activeAudio.paused && !activeAudio.ended) {
+    return true;
   }
+  if (!isTTSSupported()) return false;
+  return Boolean(window.speechSynthesis.speaking || activeUtterance !== null);
+}
+
+/**
+ * Splits long Spanish text into short, natural sentence chunks (<= maxChars)
+ * to prevent Chromium/Windows speechSynthesis stalls, cuts (~14s bug) and stutters.
+ */
+function splitIntoSpeechChunks(text: string, maxChars = 170): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+
+  // Split first by sentence boundaries
+  const rawSentences = clean
+    .split(/(?<=[.!?;\n])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const chunks: string[] = [];
+  for (const sentence of rawSentences) {
+    if (sentence.length <= maxChars) {
+      chunks.push(sentence);
+      continue;
+    }
+
+    // Break long sentences by comma or word boundary near maxChars
+    const clauses = sentence
+      .split(/(?<=,)\s+/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+
+    let buffer = "";
+    for (const clause of clauses) {
+      if (clause.length > maxChars) {
+        if (buffer) {
+          chunks.push(buffer);
+          buffer = "";
+        }
+        const words = clause.split(/\s+/);
+        let wordBuf = "";
+        for (const w of words) {
+          const candidate = wordBuf ? `${wordBuf} ${w}` : w;
+          if (candidate.length > maxChars && wordBuf) {
+            chunks.push(wordBuf);
+            wordBuf = w;
+          } else {
+            wordBuf = candidate;
+          }
+        }
+        if (wordBuf) chunks.push(wordBuf);
+        continue;
+      }
+
+      const candidate = buffer ? `${buffer} ${clause}` : clause;
+      if (candidate.length > maxChars && buffer) {
+        chunks.push(buffer);
+        buffer = clause;
+      } else {
+        buffer = candidate;
+      }
+    }
+    if (buffer) chunks.push(buffer);
+  }
+
+  return chunks.length > 0 ? chunks : [clean];
 }
 
 export function stopSpeaking(): void {
   activeQueueToken += 1;
   clearSpeechTimers();
+  if (activeTtsAbort) {
+    activeTtsAbort.abort();
+    activeTtsAbort = null;
+  }
+  releaseActiveAudio();
   activeUtterance = null;
   if (isTTSSupported()) {
     window.speechSynthesis.cancel();
   }
 }
 
+export interface AvatarSpeechItem {
+  text: string;
+  role: "avatarA" | "avatarB";
+  gender: Gender;
+  emotion?: EmotionType;
+  useNeural?: boolean;
+}
+
+const CLIENT_TTS_TIMEOUT_MS = 4500;
+
+async function fetchNeuralTtsBlob(
+  item: AvatarSpeechItem,
+  outerSignal: AbortSignal
+): Promise<Blob | null> {
+  if (typeof window === "undefined" || item.useNeural === false) return null;
+  const cleanText = item.text.replace(/\s+/g, " ").trim();
+  if (!cleanText || cleanText.length > 1200) return null;
+
+  const itemController = new AbortController();
+  const timeoutId = window.setTimeout(
+    () => itemController.abort(),
+    CLIENT_TTS_TIMEOUT_MS
+  );
+  const onOuterAbort = () => itemController.abort();
+  outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+
+  try {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: cleanText,
+        role: item.role,
+        gender: item.gender,
+        emotion: item.emotion,
+      }),
+      signal: itemController.signal,
+    });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (blob.size < 256) return null;
+    return blob;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeoutId);
+    outerSignal.removeEventListener("abort", onOuterAbort);
+  }
+}
+
+function playAudioBlob(blob: Blob, token: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (token !== activeQueueToken || typeof window === "undefined") {
+      resolve(false);
+      return;
+    }
+
+    releaseActiveAudio();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    activeAudioUrl = url;
+    activeAudio = audio;
+
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (activeAudio === audio) {
+        releaseActiveAudio();
+      } else {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // Ignore
+        }
+      }
+      resolve(ok);
+    };
+
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => finish(false));
+    }
+  });
+}
+
+function speakItemWithBrowserFallback(
+  item: AvatarSpeechItem,
+  token: number
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (!isTTSSupported() || token !== activeQueueToken) {
+      resolve();
+      return;
+    }
+
+    const parts = splitIntoSpeechChunks(item.text, 170);
+    if (parts.length === 0) {
+      resolve();
+      return;
+    }
+
+    const speakChunk = (idx: number) => {
+      if (token !== activeQueueToken) {
+        resolve();
+        return;
+      }
+      if (idx >= parts.length) {
+        activeUtterance = null;
+        clearSpeechTimers();
+        resolve();
+        return;
+      }
+
+      const textPart = parts[idx];
+      const utterance = new SpeechSynthesisUtterance(textPart);
+      utterance.lang = "es-MX";
+
+      const { voice, pitch, rate } = pickAvatarVoice(item.role, item.gender);
+      if (voice) {
+        utterance.voice = voice;
+        utterance.lang = voice.lang || "es-MX";
+      }
+      utterance.pitch = pitch;
+      utterance.rate = rate;
+
+      activeUtterance = utterance;
+      let settled = false;
+
+      const advance = () => {
+        if (settled) return;
+        settled = true;
+        clearSpeechTimers();
+        activeUtterance = null;
+        if (token !== activeQueueToken) {
+          resolve();
+          return;
+        }
+        if (idx + 1 < parts.length) {
+          activePauseTimer = window.setTimeout(() => {
+            activePauseTimer = null;
+            speakChunk(idx + 1);
+          }, 70);
+        } else {
+          resolve();
+        }
+      };
+
+      utterance.onend = advance;
+      utterance.onerror = advance;
+
+      const watchdogMs = Math.max(
+        5500,
+        Math.min(18000, textPart.length * 105 + 3500)
+      );
+      activeWatchdogTimer = window.setTimeout(() => {
+        if (token !== activeQueueToken || settled) return;
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore
+        }
+        advance();
+      }, watchdogMs);
+
+      try {
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        advance();
+      }
+    };
+
+    // Short delay after cancel() avoids clipped syllables in Chromium/Windows
+    activePauseTimer = window.setTimeout(() => {
+      activePauseTimer = null;
+      speakChunk(0);
+    }, 80);
+  });
+}
+
 export function speakAvatarMessage(params: {
   text: string;
   role: "avatarA" | "avatarB";
   gender: Gender;
+  emotion?: EmotionType;
+  useNeural?: boolean;
   onStart?: () => void;
   onEnd?: () => void;
 }): void {
   speakAvatarQueue(
-    [{ text: params.text, role: params.role, gender: params.gender }],
+    [
+      {
+        text: params.text,
+        role: params.role,
+        gender: params.gender,
+        emotion: params.emotion,
+        useNeural: params.useNeural,
+      },
+    ],
     {
       onRoleStart: () => params.onStart?.(),
       onComplete: () => params.onEnd?.(),
@@ -229,109 +523,64 @@ export function speakAvatarMessage(params: {
 }
 
 export function speakAvatarQueue(
-  items: Array<{ text: string; role: "avatarA" | "avatarB"; gender: Gender }>,
+  items: AvatarSpeechItem[],
   callbacks?: {
     onRoleStart?: (role: "avatarA" | "avatarB") => void;
     onComplete?: () => void;
   }
 ): void {
-  if (!isTTSSupported() || items.length === 0) {
+  const validItems = items.filter((i) => i.text.trim().length > 0);
+  if (typeof window === "undefined" || validItems.length === 0) {
     callbacks?.onComplete?.();
     return;
   }
 
   stopSpeaking();
   const token = activeQueueToken;
+  const abortController = new AbortController();
+  activeTtsAbort = abortController;
 
-  const speakIndex = (idx: number) => {
-    if (token !== activeQueueToken) return;
-    if (idx >= items.length) {
-      activeUtterance = null;
-      clearSpeechTimers();
-      callbacks?.onComplete?.();
-      return;
-    }
+  // Prefetch all neural MP3 clips in parallel so multi-avatar replies play seamlessly
+  const audioPromises = validItems.map((item) =>
+    fetchNeuralTtsBlob(item, abortController.signal)
+  );
 
-    const current = items[idx];
-    const utterance = new SpeechSynthesisUtterance(current.text);
-    utterance.lang = "es-MX";
+  void (async () => {
+    try {
+      for (let idx = 0; idx < validItems.length; idx++) {
+        if (token !== activeQueueToken) return;
+        const item = validItems[idx];
 
-    const { voice, pitch, rate } = pickAvatarVoice(
-      current.role,
-      current.gender
-    );
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang || "es-MX";
-    }
-    utterance.pitch = pitch;
-    utterance.rate = rate;
+        const blob = await audioPromises[idx];
+        if (token !== activeQueueToken) return;
 
-    // Keep live reference to avoid Chrome/Edge GC dropping onend/onerror callbacks
-    activeUtterance = utterance;
+        callbacks?.onRoleStart?.(item.role);
 
-    let started = false;
-    let settled = false;
+        let playedNeural = false;
+        if (blob) {
+          playedNeural = await playAudioBlob(blob, token);
+        }
+        if (!playedNeural && token === activeQueueToken) {
+          await speakItemWithBrowserFallback(item, token);
+        }
 
-    const notifyStart = () => {
-      if (token !== activeQueueToken || started) return;
-      started = true;
-      callbacks?.onRoleStart?.(current.role);
-    };
-
-    const advance = () => {
-      if (settled || token !== activeQueueToken) return;
-      settled = true;
-      clearSpeechTimers();
-      activeUtterance = null;
-
-      if (idx + 1 < items.length) {
-        activePauseTimer = window.setTimeout(() => {
-          activePauseTimer = null;
-          speakIndex(idx + 1);
-        }, 350);
-      } else {
+        if (token !== activeQueueToken) return;
+        if (idx + 1 < validItems.length) {
+          await new Promise<void>((resolve) => {
+            activePauseTimer = window.setTimeout(() => {
+              activePauseTimer = null;
+              resolve();
+            }, 240);
+          });
+        }
+      }
+      if (token === activeQueueToken) {
         callbacks?.onComplete?.();
       }
-    };
-
-    utterance.onstart = notifyStart;
-    utterance.onend = advance;
-    utterance.onerror = advance;
-
-    // Watchdog: recover automatically if Windows/Chrome speechSynthesis stalls silently
-    const watchdogMs = Math.max(
-      8000,
-      Math.min(45000, current.text.length * 115 + 5000)
-    );
-    activeWatchdogTimer = window.setTimeout(() => {
-      if (token !== activeQueueToken || settled) return;
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
+    } finally {
+      if (activeTtsAbort === abortController) {
+        activeTtsAbort = null;
       }
-      advance();
-    }, watchdogMs);
-
-    // Chrome/Edge keep-alive for utterances that pause silently after ~14s
-    activeResumeTimer = window.setInterval(() => {
-      if (token !== activeQueueToken || settled) return;
-      if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
-      }
-    }, 4000);
-
-    try {
-      if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
-      }
-      notifyStart();
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      advance();
     }
-  };
-
-  speakIndex(0);
+  })();
 }

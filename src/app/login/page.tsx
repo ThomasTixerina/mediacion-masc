@@ -119,46 +119,46 @@ function LoginFormContent() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-[#F8FAFC] px-4 py-10">
+    <div className="flex min-h-screen flex-col justify-center bg-[#FBF9F6] px-4 py-12">
       <div className="mx-auto w-full max-w-md">
-        <div className="mb-6 text-center">
-          <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-[#0F172A] px-3.5 py-1.5 text-xs font-semibold text-emerald-300 shadow-xs">
+        <div className="mb-8 text-center">
+          <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-[#006A63]/20 bg-[#D8F3EF] px-3.5 py-1.5 text-xs font-semibold text-[#004D47]">
             <Scale className="h-3.5 w-3.5" />
             MASC México · LGMASC
           </div>
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="mt-4 font-display text-3xl font-semibold tracking-tight text-[#1B1C1A]">
             Acceso al Simulador de Mediación
           </h1>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-2 text-sm leading-relaxed text-[#55423D]">
             Inicia sesión para practicar en sala, evaluar la rúbrica de 20
             criterios y conservar tu progreso.
           </p>
         </div>
 
         {!supabaseReady ? (
-          <div className="rounded-2xl border border-amber-300 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-[#B45309]/30 bg-white p-6 shadow-xs">
             <div className="flex items-start gap-3">
-              <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-              <div className="text-xs leading-relaxed text-slate-700">
-                <h2 className="text-sm font-bold text-slate-900">
+              <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+              <div className="text-xs leading-relaxed text-[#55423D]">
+                <h2 className="font-display text-base font-semibold text-[#1B1C1A]">
                   Configuración de Supabase Auth pendiente
                 </h2>
-                <p className="mt-1">
+                <p className="mt-1.5">
                   Las rutas protegidas y el flujo de autenticación ya están
                   listos. Para activarlos, agrega tus llaves públicas en{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
+                  <code className="rounded bg-[#F5F3F0] px-1.5 py-0.5 font-mono text-[11px] text-[#1B1C1A]">
                     .env.local
                   </code>{" "}
                   y reinicia el servidor:
                 </p>
-                <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-emerald-300">
+                <pre className="mt-3 overflow-x-auto rounded-xl border border-[#DFD9D4] bg-[#F5F3F0] p-3 font-mono text-[11px] text-[#004D47]">
 {`NEXT_PUBLIC_SUPABASE_URL=https://TU-PROYECTO.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                 </pre>
                 <div className="mt-4">
                   <Link
                     href="/"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F172A] px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#5E1700] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#7C2D12]"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     Volver al simulador en modo local
@@ -168,9 +168,9 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
             </div>
           </div>
         ) : (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-[#DFD9D4] bg-white p-6 shadow-xs sm:p-7">
             {/* Mode Switcher */}
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#DFD9D4] bg-[#F5F3F0] p-1 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => {
@@ -180,8 +180,8 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                 }}
                 className={`rounded-lg py-2 transition ${
                   mode === "login"
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-[#5E1700] shadow-2xs ring-1 ring-[#DFD9D4]"
+                    : "text-[#55423D] hover:text-[#1B1C1A]"
                 }`}
               >
                 Iniciar sesión
@@ -195,8 +195,8 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                 }}
                 className={`rounded-lg py-2 transition ${
                   mode === "signup"
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-[#5E1700] shadow-2xs ring-1 ring-[#DFD9D4]"
+                    : "text-[#55423D] hover:text-[#1B1C1A]"
                 }`}
               >
                 Crear cuenta
@@ -210,8 +210,8 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                 }}
                 className={`rounded-lg py-2 transition ${
                   mode === "magic"
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-[#5E1700] shadow-2xs ring-1 ring-[#DFD9D4]"
+                    : "text-[#55423D] hover:text-[#1B1C1A]"
                 }`}
               >
                 Enlace mágico
@@ -221,25 +221,25 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               {mode === "signup" && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-[#1B1C1A]">
                     Nombre completo (opcional)
                   </label>
                   <input
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Ej. Tomás Tijerina"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                    placeholder="Ej. María González"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3.5 py-2.5 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                   />
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <label className="mb-1.5 block text-xs font-semibold text-[#1B1C1A]">
                   Correo electrónico
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
+                  <Mail className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#7A655F]" />
                   <input
                     type="email"
                     required
@@ -247,18 +247,18 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="tu@correo.com"
-                    className="w-full rounded-xl border border-slate-300 py-2.5 pr-3.5 pl-9 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                    className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] py-2.5 pr-3.5 pl-9 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                   />
                 </div>
               </div>
 
               {mode !== "magic" && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-[#1B1C1A]">
                     Contraseña
                   </label>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
+                    <Lock className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#7A655F]" />
                     <input
                       type="password"
                       required
@@ -269,22 +269,22 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Mínimo 6 caracteres"
-                      className="w-full rounded-xl border border-slate-300 py-2.5 pr-3.5 pl-9 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] py-2.5 pr-3.5 pl-9 text-sm text-[#1B1C1A] placeholder:text-[#7A655F] focus:border-[#006A63] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#006A63]/15"
                     />
                   </div>
                 </div>
               )}
 
               {errorMsg && (
-                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <div className="flex items-start gap-2 rounded-lg border border-[#BA1A1A]/25 bg-[#FFDAD6] p-3 text-xs text-[#93000A]">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#BA1A1A]" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
               {successMsg && (
-                <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <div className="flex items-start gap-2 rounded-lg border border-[#006A63]/25 bg-[#D8F3EF] p-3 text-xs text-[#004D47]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#006A63]" />
                   <span>{successMsg}</span>
                 </div>
               )}
@@ -292,7 +292,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...`}
               <button
                 type="submit"
                 disabled={isLoading}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#5E1700] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7C2D12] disabled:opacity-50"
               >
                 {isLoading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -323,7 +323,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] text-xs text-slate-500">
+        <div className="flex min-h-screen items-center justify-center bg-[#FBF9F6] text-xs text-[#55423D]">
           Cargando acceso...
         </div>
       }

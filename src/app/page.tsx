@@ -5,67 +5,73 @@ import EvaluationReport from "@/components/EvaluationReport";
 import HistoryView from "@/components/HistoryView";
 import Lobby from "@/components/Lobby";
 import MediationRoom from "@/components/MediationRoom";
-import { PRELOADED_CASES } from "@/lib/cases";
-import { normalizeDamChecklist } from "@/lib/damStructure";
+import { PRELOADED_CASES, buildSyntheticPrefillForStage } from "@/lib/cases";
+import {
+  createCompletedChecklistsBeforeStage,
+  normalizeStageChecklists,
+  syncLegacyNarrationChecklist,
+} from "@/lib/stageStructure";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   clearAllSessionRecords,
-  createEmptyConvenio,
-  createEmptyRotafolio,
   deleteCustomCase,
   deleteSessionRecord,
   loadActiveSession,
   loadCustomCases,
   loadSessions,
+  normalizeSessionRecord,
   saveActiveSession,
   saveCustomCase,
   saveSessionRecord,
 } from "@/lib/storage";
 import {
-  COMPLETED_DAM_BEFORE_TURN_CHECKLIST,
-  DEFAULT_DAM_CHECKLIST,
-  DEFAULT_NARRATION_CHECKLIST,
-  type AvatarState,
+  DEFAULT_CAUCUS_MEMORY,
+  DEFAULT_STAGE_ALERTS,
+  type CaucusMemory,
   type CaucusTarget,
   type ChatMessage,
   type ConvenioState,
-  type DamChecklist,
-  type Difficulty,
   type EvaluationReportData,
+  type InitialStage,
+  type InstitutionMode,
   type MediationCase,
   type MediationSessionRecord,
-  type NarrationChecklist,
+  type NewTurnPayload,
   type RotafolioState,
   type RubricNumericScore,
+  type StartSimulationParams,
 } from "@/types/mediation";
 
 type AppView = "lobby" | "room" | "report" | "history";
 
-function buildFreshSession(params: {
-  mediationCase: MediationCase;
-  difficulty: Difficulty;
-  durationMinutes: 20 | 40 | 60;
-  tutorMode: boolean;
-  initialStage?: 1 | 2;
-}): MediationSessionRecord {
+function createEmptyCaucusMemory(): CaucusMemory {
+  return {
+    avatarA: {
+      ...DEFAULT_CAUCUS_MEMORY.avatarA,
+      resumenPrivado: [],
+      autorizadoCompartir: [],
+    },
+    avatarB: {
+      ...DEFAULT_CAUCUS_MEMORY.avatarB,
+      resumenPrivado: [],
+      autorizadoCompartir: [],
+    },
+  };
+}
+
+function buildFreshSession(params: StartSimulationParams): MediationSessionRecord {
   const now = new Date().toISOString();
-  const startStage = params.initialStage ?? 1;
-  const initialMessages: ChatMessage[] =
-    startStage === 2
-      ? [
-          {
-            id: `msg-sys-init-${Date.now()}`,
-            sender: "system",
-            content:
-              "Práctica enfocada en Etapa 2: Narración (Pasos 0 a 6). El Discurso de Apertura previo se da por cubierto; ambas partes están listas para confirmar confidencialidad/arranque y acordar quién inicia.",
-            timestamp: now,
-            recipient: "both",
-            isCaucus: false,
-            caucusTarget: null,
-          },
-        ]
-      : [];
+  const startStage: InitialStage = params.initialStage ?? 1;
+  const institutionMode: InstitutionMode = params.institutionMode ?? "publico";
+  const noAgreementScenario = Boolean(params.noAgreementScenario);
+  const stageChecklists = createCompletedChecklistsBeforeStage(startStage);
+  const solicitante: "avatarA" | "avatarB" =
+    Math.random() < 0.5 ? "avatarA" : "avatarB";
+  const prefill = buildSyntheticPrefillForStage(
+    params.mediationCase,
+    startStage
+  );
 
   return {
     id: `session-${Date.now()}`,
@@ -77,12 +83,19 @@ function buildFreshSession(params: {
     elapsedSeconds: 0,
     currentStage: startStage,
     tutorMode: params.tutorMode,
-    solicitante: Math.random() < 0.5 ? "avatarA" : "avatarB",
-    damChecklist:
-      startStage === 2
-        ? { ...COMPLETED_DAM_BEFORE_TURN_CHECKLIST }
-        : { ...DEFAULT_DAM_CHECKLIST },
-    narrationChecklist: { ...DEFAULT_NARRATION_CHECKLIST },
+    solicitante,
+    institutionMode,
+    noAgreementScenario,
+    initialStage: startStage,
+    firstSpeaker: startStage >= 2 ? solicitante : null,
+    stageChecklists,
+    damChecklist: stageChecklists.stage1,
+    narrationChecklist: syncLegacyNarrationChecklist(stageChecklists.stage2),
+    stageAlerts: { ...DEFAULT_STAGE_ALERTS },
+    caucusMemory: createEmptyCaucusMemory(),
+    sessionRollingSummary: null,
+    stageTimestamps: { [String(startStage)]: now },
+    triggeredGauntletIds: [],
     avatarAState: {
       emocion: params.mediationCase.avatarA.emocionInicial,
       estres: params.mediationCase.avatarA.estresInicial,
@@ -91,9 +104,9 @@ function buildFreshSession(params: {
       emocion: params.mediationCase.avatarB.emocionInicial,
       estres: params.mediationCase.avatarB.estresInicial,
     },
-    messages: initialMessages,
-    rotafolio: createEmptyRotafolio(),
-    convenio: createEmptyConvenio(),
+    messages: prefill.messages,
+    rotafolio: prefill.rotafolio,
+    convenio: prefill.convenio,
     evaluation: null,
   };
 }
@@ -121,14 +134,11 @@ export default function HomePage() {
   // Hydrate localStorage & check server API key availability
   useEffect(() => {
     setCustomCases(loadCustomCases());
-    setPastSessions(loadSessions());
+    setPastSessions(loadSessions().map((s) => normalizeSessionRecord(s)));
     const savedActive = loadActiveSession();
     // Only restore unfinished sessions as active; evaluated sessions live exclusively in History
     if (savedActive && !savedActive.evaluation) {
-      setActiveSession({
-        ...savedActive,
-        damChecklist: normalizeDamChecklist(savedActive.damChecklist),
-      });
+      setActiveSession(normalizeSessionRecord(savedActive));
     } else if (savedActive?.evaluation) {
       saveActiveSession(null);
     }
@@ -177,6 +187,21 @@ export default function HomePage() {
     window.location.href = "/login";
   }, []);
 
+  const broadcastSessionSync = useCallback(
+    (session: MediationSessionRecord | null) => {
+      try {
+        if (typeof BroadcastChannel !== "undefined") {
+          const channel = new BroadcastChannel("lgmasc_sim_sync");
+          channel.postMessage({ type: "SESSION_UPDATE", session });
+          channel.close();
+        }
+      } catch {
+        // Ignore browsers without BroadcastChannel support
+      }
+    },
+    []
+  );
+
   const persistActiveSession = useCallback(
     (updater: (prev: MediationSessionRecord) => MediationSessionRecord) => {
       setActiveSession((prev) => {
@@ -186,27 +211,23 @@ export default function HomePage() {
           updatedAt: new Date().toISOString(),
         };
         saveActiveSession(next);
+        broadcastSessionSync(next);
         return next;
       });
     },
-    []
+    [broadcastSessionSync]
   );
 
   const handleStartSimulation = useCallback(
-    (params: {
-      mediationCase: MediationCase;
-      difficulty: Difficulty;
-      durationMinutes: 20 | 40 | 60;
-      tutorMode: boolean;
-      initialStage?: 1 | 2;
-    }) => {
+    (params: StartSimulationParams) => {
       const fresh = buildFreshSession(params);
       setActiveSession(fresh);
       saveActiveSession(fresh);
+      broadcastSessionSync(fresh);
       setEvalError(null);
       setView("room");
     },
-    []
+    [broadcastSessionSync]
   );
 
   const handleResetCurrentSession = useCallback(() => {
@@ -216,13 +237,17 @@ export default function HomePage() {
       difficulty: activeSession.difficulty,
       durationMinutes: activeSession.durationMinutes,
       tutorMode: activeSession.tutorMode,
+      initialStage: activeSession.initialStage,
+      institutionMode: activeSession.institutionMode,
+      noAgreementScenario: activeSession.noAgreementScenario,
     });
   }, [activeSession, handleStartSimulation]);
 
   const handleDiscardActiveSession = useCallback(() => {
     setActiveSession(null);
     saveActiveSession(null);
-  }, []);
+    broadcastSessionSync(null);
+  }, [broadcastSessionSync]);
 
   const handleTickSecond = useCallback(() => {
     persistActiveSession((prev) => ({
@@ -233,7 +258,15 @@ export default function HomePage() {
 
   const handleStageChange = useCallback(
     (stage: number) => {
-      persistActiveSession((prev) => ({ ...prev, currentStage: stage }));
+      persistActiveSession((prev) => ({
+        ...prev,
+        currentStage: stage,
+        stageTimestamps: {
+          ...(prev.stageTimestamps ?? {}),
+          [String(stage)]:
+            prev.stageTimestamps?.[String(stage)] ?? new Date().toISOString(),
+        },
+      }));
     },
     [persistActiveSession]
   );
@@ -243,32 +276,69 @@ export default function HomePage() {
   }, [persistActiveSession]);
 
   const handleNewTurn = useCallback(
-    (params: {
-      mediatorMessage: ChatMessage;
-      avatarMessages: ChatMessage[];
-      avatarAState: AvatarState;
-      avatarBState: AvatarState;
-      suggestedStage: number;
-      damChecklist?: DamChecklist;
-      narrationChecklist?: NarrationChecklist;
-    }) => {
-      persistActiveSession((prev) => ({
-        ...prev,
-        messages: [
-          ...prev.messages,
-          params.mediatorMessage,
-          ...params.avatarMessages,
-        ],
-        avatarAState: params.avatarAState,
-        avatarBState: params.avatarBState,
-        damChecklist:
-          params.damChecklist ?? prev.damChecklist ?? DEFAULT_DAM_CHECKLIST,
-        narrationChecklist:
-          params.narrationChecklist ??
-          prev.narrationChecklist ??
-          DEFAULT_NARRATION_CHECKLIST,
-        currentStage: Math.max(prev.currentStage, params.suggestedStage),
-      }));
+    (params: NewTurnPayload) => {
+      persistActiveSession((prev) => {
+        const nextStageChecklists = params.stageChecklists
+          ? normalizeStageChecklists(params.stageChecklists)
+          : normalizeStageChecklists(
+              prev.stageChecklists,
+              params.damChecklist ?? prev.damChecklist,
+              params.narrationChecklist ?? prev.narrationChecklist
+            );
+        const nextDamChecklist = params.stageChecklists
+          ? nextStageChecklists.stage1
+          : (params.damChecklist ?? nextStageChecklists.stage1);
+        const nextNarrationChecklist = params.stageChecklists
+          ? syncLegacyNarrationChecklist(nextStageChecklists.stage2)
+          : (params.narrationChecklist ??
+            syncLegacyNarrationChecklist(nextStageChecklists.stage2));
+
+        const nextStage =
+          params.suggestedStage > prev.currentStage
+            ? params.suggestedStage
+            : prev.currentStage;
+        const nextStageTimestamps =
+          nextStage !== prev.currentStage
+            ? {
+                ...(prev.stageTimestamps ?? {}),
+                [String(nextStage)]:
+                  prev.stageTimestamps?.[String(nextStage)] ??
+                  new Date().toISOString(),
+              }
+            : prev.stageTimestamps;
+
+        return {
+          ...prev,
+          messages: [
+            ...prev.messages,
+            params.mediatorMessage,
+            ...params.avatarMessages,
+          ],
+          avatarAState: params.avatarAState,
+          avatarBState: params.avatarBState,
+          stageChecklists: nextStageChecklists,
+          damChecklist: nextDamChecklist,
+          narrationChecklist: nextNarrationChecklist,
+          stageAlerts: params.stageAlerts ??
+            prev.stageAlerts ?? { ...DEFAULT_STAGE_ALERTS },
+          caucusMemory:
+            params.caucusMemory ??
+            prev.caucusMemory ??
+            createEmptyCaucusMemory(),
+          firstSpeaker:
+            params.firstSpeaker !== undefined
+              ? params.firstSpeaker
+              : (prev.firstSpeaker ?? null),
+          sessionRollingSummary:
+            params.sessionRollingSummary !== undefined
+              ? params.sessionRollingSummary
+              : (prev.sessionRollingSummary ?? null),
+          triggeredGauntletIds:
+            params.triggeredGauntletIds ?? prev.triggeredGauntletIds ?? [],
+          currentStage: nextStage,
+          stageTimestamps: nextStageTimestamps,
+        };
+      });
     },
     [persistActiveSession]
   );
@@ -276,7 +346,7 @@ export default function HomePage() {
   const handleAppendSystemMessage = useCallback(
     (content: string, caucusTarget: CaucusTarget) => {
       const sysMsg: ChatMessage = {
-        id: `msg-sys-${Date.now()}`,
+        id: `msg-sys-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         sender: "system",
         content,
         timestamp: new Date().toISOString(),
@@ -331,6 +401,18 @@ export default function HomePage() {
           durationMinutes: activeSession.durationMinutes,
           elapsedSeconds: activeSession.elapsedSeconds,
           currentStage: activeSession.currentStage,
+          solicitante: activeSession.solicitante,
+          firstSpeaker: activeSession.firstSpeaker ?? null,
+          initialStage: activeSession.initialStage ?? 1,
+          institutionMode: activeSession.institutionMode ?? "publico",
+          noAgreementScenario: Boolean(activeSession.noAgreementScenario),
+          tutorMode: activeSession.tutorMode,
+          stageChecklists: activeSession.stageChecklists,
+          stageAlerts: activeSession.stageAlerts,
+          caucusMemory: activeSession.caucusMemory,
+          stageTimestamps: activeSession.stageTimestamps,
+          avatarAState: activeSession.avatarAState,
+          avatarBState: activeSession.avatarBState,
         }),
       });
 
@@ -355,6 +437,7 @@ export default function HomePage() {
       // 2. Clean & reset active room state so next practice starts 100% from scratch
       setActiveSession(null);
       saveActiveSession(null);
+      broadcastSessionSync(null);
       // 3. Open archived report
       setReportSession(archivedSession);
       setView("report");
@@ -403,6 +486,9 @@ export default function HomePage() {
             difficulty: session.difficulty,
             durationMinutes: session.durationMinutes,
             tutorMode: session.tutorMode,
+            initialStage: session.initialStage,
+            institutionMode: session.institutionMode,
+            noAgreementScenario: session.noAgreementScenario,
           });
         }}
         onDeleteSession={(sessionId) => {
@@ -427,6 +513,9 @@ export default function HomePage() {
         messages={reportSession.messages}
         rotafolio={reportSession.rotafolio}
         convenio={reportSession.convenio}
+        institutionMode={reportSession.institutionMode}
+        initialStage={reportSession.initialStage}
+        noAgreementScenario={reportSession.noAgreementScenario}
         onUpdateSelfAssessment={handleUpdateSelfAssessment}
         onOpenHistory={() => setView("history")}
         onRepeatCaseFromScratch={() => {
@@ -435,6 +524,9 @@ export default function HomePage() {
             difficulty: reportSession.difficulty,
             durationMinutes: reportSession.durationMinutes,
             tutorMode: reportSession.tutorMode,
+            initialStage: reportSession.initialStage,
+            institutionMode: reportSession.institutionMode,
+            noAgreementScenario: reportSession.noAgreementScenario,
           });
         }}
         onNewSimulation={() => setView("lobby")}
@@ -463,6 +555,8 @@ export default function HomePage() {
           </div>
         )}
         <MediationRoom
+          key={activeSession.id}
+          sessionId={activeSession.id}
           mediationCase={activeSession.mediationCase}
           difficulty={activeSession.difficulty}
           durationMinutes={activeSession.durationMinutes}
@@ -470,9 +564,33 @@ export default function HomePage() {
           currentStage={activeSession.currentStage}
           tutorMode={activeSession.tutorMode}
           solicitante={activeSession.solicitante}
-          damChecklist={normalizeDamChecklist(activeSession.damChecklist)}
+          initialStage={activeSession.initialStage}
+          institutionMode={activeSession.institutionMode}
+          noAgreementScenario={activeSession.noAgreementScenario}
+          firstSpeaker={activeSession.firstSpeaker}
+          stageChecklists={activeSession.stageChecklists}
+          stageAlerts={activeSession.stageAlerts}
+          caucusMemory={activeSession.caucusMemory}
+          sessionRollingSummary={activeSession.sessionRollingSummary}
+          triggeredGauntletIds={activeSession.triggeredGauntletIds}
+          damChecklist={
+            activeSession.stageChecklists?.stage1 ??
+            normalizeStageChecklists(
+              undefined,
+              activeSession.damChecklist,
+              activeSession.narrationChecklist
+            ).stage1
+          }
           narrationChecklist={
-            activeSession.narrationChecklist ?? DEFAULT_NARRATION_CHECKLIST
+            activeSession.stageChecklists
+              ? syncLegacyNarrationChecklist(activeSession.stageChecklists.stage2)
+              : syncLegacyNarrationChecklist(
+                  normalizeStageChecklists(
+                    undefined,
+                    activeSession.damChecklist,
+                    activeSession.narrationChecklist
+                  ).stage2
+                )
           }
           avatarAState={activeSession.avatarAState}
           avatarBState={activeSession.avatarBState}

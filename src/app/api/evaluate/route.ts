@@ -14,6 +14,7 @@ import {
 import { formatRagContextForPrompt, retrieveRagContext } from "@/lib/rag";
 import {
   calculateRubricScore,
+  getSkippedCriteriaForInitialStage,
   sanitizeRubricCriteria,
 } from "@/lib/rubric";
 import { requireApiAuth } from "@/lib/supabase/server";
@@ -33,13 +34,41 @@ export async function POST(request: Request) {
     const body: unknown = await request.json();
     const payload = EvaluateRequestSchema.parse(body);
 
+    const initialStage = payload.initialStage ?? 1;
+    const skippedIds = new Set(getSkippedCriteriaForInitialStage(initialStage));
+    const skippedObservation =
+      "Etapa previa dada por cubierta al iniciar en Etapa " +
+      initialStage +
+      " (práctica enfocada — calificación base 4 automática).";
+    const skippedEvidence = "Práctica enfocada desde Etapa " + initialStage;
+
     const ai = getGeminiClient();
 
+    const ragQueryParts = [
+      payload.mediationCase.titulo,
+      payload.mediationCase.materia,
+      payload.institutionMode === "privado"
+        ? "centro privado honorarios"
+        : "centro público PJNL gratuito",
+      "rúbrica evaluación DAM narración clarificación opciones evaluación cierre convenio",
+    ];
+    if (payload.mediationCase.involucraNNA) {
+      ragQueryParts.push("NNA interés superior Art. 97");
+    }
+    if (
+      payload.noAgreementScenario ||
+      payload.convenio.tipoCierre === "sin_acuerdo"
+    ) {
+      ragQueryParts.push("cierre sin acuerdo");
+    }
+
     const ragChunks = await retrieveRagContext({
-      query: `${payload.mediationCase.titulo} ${payload.mediationCase.materia} rúbrica evaluación DAM narración acuerdos convenio`,
+      query: ragQueryParts.join(" "),
       stage: 0,
-      matchCount: 6,
-      minSimilarity: 0.36,
+      matchCount: 8,
+      minSimilarity: 0.34,
+      embedTimeoutMs: 4500,
+      rpcTimeoutMs: 3000,
     });
     const ragContext = formatRagContextForPrompt(ragChunks);
 
@@ -70,7 +99,8 @@ export async function POST(request: Request) {
           score = id === 13 || id === 14 || id === 15 ? "N/A" : 0;
         } else {
           const num = Number(score);
-          if (num <= 0) score = 0;
+          if (!Number.isFinite(num)) score = 0;
+          else if (num <= 0) score = 0;
           else if (num <= 2) score = 1;
           else if (num <= 4) score = 4;
           else score = 5;
@@ -79,6 +109,15 @@ export async function POST(request: Request) {
         // Criterion 5 is self-assessed by default 4
         if (id === 5) {
           score = 4;
+        }
+
+        if (skippedIds.has(id)) {
+          return {
+            id,
+            score: 4,
+            observacion: skippedObservation,
+            evidencia: skippedEvidence,
+          };
         }
 
         return {
@@ -93,8 +132,20 @@ export async function POST(request: Request) {
         };
       });
 
-      parsed.criterios = sanitizeRubricCriteria(
+      const sanitized = sanitizeRubricCriteria(
         parsed.criterios as RubricCriterionEvaluation[]
+      );
+
+      // Guarantee skipped criteria keep automatic base 4 even if omitted by the LLM output
+      parsed.criterios = sanitized.map((criterion) =>
+        skippedIds.has(criterion.id)
+          ? {
+              id: criterion.id,
+              score: 4,
+              observacion: skippedObservation,
+              evidencia: skippedEvidence,
+            }
+          : criterion
       );
     }
 

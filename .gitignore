@@ -3,7 +3,12 @@
 node_modules/
 .next/
 out/
+logs/
+*.log
+.stitch/
 .env
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
+.DS_Store
+Thumbs.db

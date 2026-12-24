@@ -180,25 +180,25 @@ export default function HistoryView({
   }, [enrichedSessions, materiaFilter, resultFilter]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
-      {/* Header */}
-      <header className="border-b border-slate-800 bg-[#0F172A] text-white">
+    <div className="min-h-screen bg-[#FBF9F6]">
+      {/* Calm Editorial Header */}
+      <header className="border-b border-[#DFD9D4] bg-white">
         <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={onBackToLobby}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-3 py-2 text-xs font-semibold text-[#1B1C1A] hover:bg-[#EFEEEB]"
               >
-                <ArrowLeft className="h-4 w-4" />
-                Volver al Lobby
+                <ArrowLeft className="h-4 w-4 text-[#55423D]" />
+                Lobby
               </button>
               <div>
-                <p className="text-[11px] font-semibold tracking-widest text-emerald-400 uppercase">
+                <p className="text-[11px] font-semibold tracking-wider text-[#006A63] uppercase">
                   Seguimiento de Entrenamiento · LGMASC
                 </p>
-                <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+                <h1 className="font-display text-xl font-semibold tracking-tight text-[#1B1C1A] sm:text-2xl">
                   Historial y Avances de Mediaciones
                 </h1>
               </div>
@@ -207,22 +207,24 @@ export default function HistoryView({
             {stats.total > 0 && (
               <div>
                 {confirmClearAll ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-red-400/50 bg-red-950/60 px-3 py-1.5 text-xs">
-                    <span className="text-red-200">¿Borrar todo el historial?</span>
+                  <div className="flex items-center gap-2 rounded-lg border border-[#BA1A1A]/30 bg-[#FFDAD6] px-3 py-1.5 text-xs">
+                    <span className="font-medium text-[#93000A]">
+                      ¿Borrar todo el historial?
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
                         onClearAllHistory();
                         setConfirmClearAll(false);
                       }}
-                      className="rounded bg-red-600 px-2.5 py-1 font-bold text-white hover:bg-red-700"
+                      className="rounded-md bg-[#BA1A1A] px-2.5 py-1 font-semibold text-white hover:bg-[#93000A]"
                     >
                       Sí, borrar
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmClearAll(false)}
-                      className="rounded bg-slate-700 px-2 py-1 text-slate-200 hover:bg-slate-600"
+                      className="rounded-md border border-[#DFD9D4] bg-white px-2 py-1 text-[#1B1C1A] hover:bg-[#F5F3F0]"
                     >
                       Cancelar
                     </button>
@@ -231,7 +233,7 @@ export default function HistoryView({
                   <button
                     type="button"
                     onClick={() => setConfirmClearAll(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-300 hover:border-red-500/50 hover:text-red-300"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-[#F5F3F0] px-3 py-2 text-xs font-semibold text-[#55423D] hover:border-[#BA1A1A]/30 hover:bg-[#FFDAD6]/60 hover:text-[#93000A]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Limpiar historial
@@ -245,12 +247,12 @@ export default function HistoryView({
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         {stats.total === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+          <div className="rounded-2xl border border-dashed border-[#DFD9D4] bg-white p-12 text-center">
             <BarChart3 className="mx-auto h-10 w-10 text-slate-300" />
-            <h2 className="mt-3 text-base font-bold text-slate-900">
+            <h2 className="mt-3 text-base font-bold text-[#1B1C1A]">
               Aún no tienes mediaciones archivadas
             </h2>
-            <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[#55423D]">
               Cada vez que pulses <strong>«Finalizar y Evaluar»</strong> en una
               sala, tu práctica completa (boleta de 20 criterios, transcripción,
               rotafolio y borrador de convenio) se archivará aquí y el caso se
@@ -259,7 +261,7 @@ export default function HistoryView({
             <button
               type="button"
               onClick={onBackToLobby}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#5E1700] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#7C2D12]"
             >
               Ir al Lobby a iniciar una mediación
             </button>
@@ -268,54 +270,54 @@ export default function HistoryView({
           <>
             {/* KPI Summary Cards */}
             <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">
+              <div className="rounded-2xl border border-[#DFD9D4] bg-white p-4">
+                <p className="text-[11px] font-semibold text-[#7A655F] uppercase">
                   Mediaciones Evaluadas
                 </p>
-                <p className="mt-1 text-2xl font-extrabold text-slate-900">
+                <p className="mt-1 font-mono text-2xl font-semibold text-[#1B1C1A] tabular-nums">
                   {stats.total}
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="mt-0.5 text-[11px] text-[#55423D]">
                   Archivadas en este navegador
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">
+              <div className="rounded-2xl border border-[#DFD9D4] bg-white p-4">
+                <p className="text-[11px] font-semibold text-[#7A655F] uppercase">
                   Promedio General
                 </p>
                 <p
-                  className={`mt-1 text-2xl font-extrabold ${
-                    stats.avg >= 80 ? "text-emerald-700" : "text-amber-600"
+                  className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
+                    stats.avg >= 80 ? "text-[#006A63]" : "text-[#B45309]"
                   }`}
                 >
                   {stats.avg.toFixed(1)}
-                  <span className="text-sm font-medium text-slate-400">
+                  <span className="text-sm font-normal text-[#7A655F]">
                     /100
                   </span>
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="mt-0.5 text-[11px] text-[#55423D]">
                   Mínimo aprobatorio: 80 pts
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">
+              <div className="rounded-2xl border border-[#DFD9D4] bg-white p-4">
+                <p className="text-[11px] font-semibold text-[#7A655F] uppercase">
                   Mejor Calificación
                 </p>
-                <p className="mt-1 text-2xl font-extrabold text-emerald-700">
+                <p className="mt-1 font-mono text-2xl font-semibold text-[#006A63] tabular-nums">
                   {stats.best.toFixed(1)}
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="mt-0.5 text-[11px] text-[#55423D]">
                   Récord personal alcanzado
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">
+              <div className="rounded-2xl border border-[#DFD9D4] bg-white p-4">
+                <p className="text-[11px] font-semibold text-[#7A655F] uppercase">
                   Tasa de Aprobación
                 </p>
-                <p className="mt-1 text-2xl font-extrabold text-slate-900">
+                <p className="mt-1 font-mono text-2xl font-semibold text-[#5E1700] tabular-nums">
                   {stats.passRate}%
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="mt-0.5 text-[11px] text-[#55423D]">
                   Sesiones con ≥ 80 puntos
                 </p>
               </div>
@@ -324,21 +326,21 @@ export default function HistoryView({
             {/* Strengths & Weaknesses Across All Attempts */}
             {stats.strongest.length > 0 && (
               <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-2xs">
-                  <h2 className="flex items-center gap-2 text-xs font-bold tracking-wide text-emerald-800 uppercase">
-                    <Award className="h-4 w-4 text-emerald-600" />
+                <div className="rounded-2xl border border-[#006A63]/20 bg-white p-4 shadow-2xs">
+                  <h2 className="flex items-center gap-2 text-xs font-bold tracking-wide text-[#004D47] uppercase">
+                    <Award className="h-4 w-4 text-[#006A63]" />
                     Criterios Más Fuertes (Promedio Histórico)
                   </h2>
                   <div className="mt-3 space-y-2">
                     {stats.strongest.map((c) => (
                       <div
                         key={c.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50/60 px-3 py-2 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#D8F3EF]/65 px-3 py-2 text-xs"
                       >
-                        <span className="font-medium text-slate-800">
+                        <span className="font-medium text-[#1B1C1A]">
                           #{c.id}. {c.nombre}
                         </span>
-                        <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">
+                        <span className="shrink-0 rounded-full bg-[#D8F3EF] px-2 py-0.5 font-bold text-[#004D47]">
                           {c.avg}/5
                         </span>
                       </div>
@@ -346,8 +348,8 @@ export default function HistoryView({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-2xs">
-                  <h2 className="flex items-center gap-2 text-xs font-bold tracking-wide text-amber-800 uppercase">
+                <div className="rounded-2xl border border-[#B45309]/25 bg-white p-4 shadow-2xs">
+                  <h2 className="flex items-center gap-2 text-xs font-bold tracking-wide text-[#78350F] uppercase">
                     <TrendingUp className="h-4 w-4 text-amber-600" />
                     Criterios Prioritarios a Reforzar
                   </h2>
@@ -355,12 +357,12 @@ export default function HistoryView({
                     {stats.weakest.map((c) => (
                       <div
                         key={c.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-amber-50/60 px-3 py-2 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#FEF3C7]/60 px-3 py-2 text-xs"
                       >
-                        <span className="font-medium text-slate-800">
+                        <span className="font-medium text-[#1B1C1A]">
                           #{c.id}. {c.nombre}
                         </span>
-                        <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
+                        <span className="shrink-0 rounded-full bg-[#FEF3C7] px-2 py-0.5 font-bold text-[#78350F]">
                           {c.avg}/5
                         </span>
                       </div>
@@ -371,9 +373,9 @@ export default function HistoryView({
             )}
 
             {/* Filters Bar */}
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DFD9D4] bg-white px-4 py-3 shadow-2xs">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 font-bold text-slate-600">
+                <span className="inline-flex items-center gap-1 font-bold text-[#55423D]">
                   <Filter className="h-3.5 w-3.5" />
                   Materia:
                 </span>
@@ -382,8 +384,8 @@ export default function HistoryView({
                   onClick={() => setMateriaFilter("Todas")}
                   className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                     materiaFilter === "Todas"
-                      ? "bg-slate-900 text-white"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      ? "bg-[#5E1700] text-white"
+                      : "bg-[#F5F3F0] text-[#1B1C1A] hover:bg-[#EFEEEB]"
                   }`}
                 >
                   Todas
@@ -395,8 +397,8 @@ export default function HistoryView({
                     onClick={() => setMateriaFilter(m)}
                     className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                       materiaFilter === m
-                        ? "bg-slate-900 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        ? "bg-[#5E1700] text-white"
+                        : "bg-[#F5F3F0] text-[#1B1C1A] hover:bg-[#EFEEEB]"
                     }`}
                   >
                     {m}
@@ -418,8 +420,8 @@ export default function HistoryView({
                     onClick={() => setResultFilter(opt.key)}
                     className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                       resultFilter === opt.key
-                        ? "bg-emerald-600 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        ? "bg-[#006A63] text-white"
+                        : "bg-[#F5F3F0] text-[#1B1C1A] hover:bg-[#EFEEEB]"
                     }`}
                   >
                     {opt.label}
@@ -431,7 +433,7 @@ export default function HistoryView({
             {/* Archived Sessions List */}
             <section className="space-y-3">
               {filtered.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-[#DFD9D4] bg-white p-8 text-center text-xs text-[#7A655F]">
                   Ninguna mediación coincide con los filtros seleccionados.
                 </div>
               ) : (
@@ -448,40 +450,40 @@ export default function HistoryView({
                   return (
                     <article
                       key={session.id}
-                      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-slate-300"
+                      className="rounded-2xl border border-[#DFD9D4] bg-white p-4 shadow-2xs transition hover:border-[#DFD9D4]"
                     >
                       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                         <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                            <span className="rounded bg-[#5E1700] px-2 py-0.5 text-[10px] font-bold text-white uppercase">
                               {session.mediationCase.materia}
                             </span>
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                            <span className="rounded bg-[#F5F3F0] px-2 py-0.5 text-[10px] font-bold text-[#1B1C1A]">
                               Intento #{attemptNumber}
                             </span>
                             <span
                               className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
                                 session.difficulty === "gauntlet"
-                                  ? "bg-amber-100 text-amber-900"
-                                  : "bg-slate-100 text-slate-600"
+                                  ? "bg-[#FEF3C7] text-[#78350F]"
+                                  : "bg-[#F5F3F0] text-[#55423D]"
                               }`}
                             >
                               {session.difficulty === "gauntlet"
                                 ? "Gauntlet"
                                 : "Estándar"}
                             </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-[#55423D]">
                               <Clock className="h-3 w-3" />
                               {dateLabel} · {mins}m{" "}
                               {secs.toString().padStart(2, "0")}s
                             </span>
                           </div>
 
-                          <h3 className="text-sm font-bold text-slate-900">
+                          <h3 className="text-sm font-bold text-[#1B1C1A]">
                             {session.mediationCase.titulo}
                           </h3>
 
-                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#55423D]">
                             <span>
                               Etapa alcanzada:{" "}
                               <strong>{session.currentStage}/6</strong>
@@ -514,15 +516,15 @@ export default function HistoryView({
                         <div className="flex flex-wrap items-center gap-3">
                           <div className="text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              <span className="text-xl font-extrabold text-slate-900">
+                              <span className="text-xl font-extrabold text-[#1B1C1A]">
                                 {calc.finalScore.toFixed(1)}
                               </span>
-                              <span className="text-xs text-slate-400">/100</span>
+                              <span className="text-xs text-[#7A655F]">/100</span>
                               {delta !== null && delta !== 0 && (
                                 <span
                                   className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                                     delta > 0
-                                      ? "bg-emerald-100 text-emerald-800"
+                                      ? "bg-[#D8F3EF] text-[#004D47]"
                                       : "bg-red-100 text-red-700"
                                   }`}
                                   title="Variación respecto a tu intento anterior en este caso"
@@ -539,7 +541,7 @@ export default function HistoryView({
                             <span
                               className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                 calc.approved
-                                  ? "bg-emerald-100 text-emerald-800"
+                                  ? "bg-[#D8F3EF] text-[#004D47]"
                                   : "bg-red-100 text-red-700"
                               }`}
                             >
@@ -561,7 +563,7 @@ export default function HistoryView({
                             <button
                               type="button"
                               onClick={() => onOpenReport(session)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#5E1700] px-3 py-2 text-xs font-bold text-white hover:bg-[#7C2D12]"
                             >
                               <FileText className="h-3.5 w-3.5" />
                               Boleta
@@ -572,7 +574,7 @@ export default function HistoryView({
                                 setInspectSession(session);
                                 setInspectTab("transcripcion");
                               }}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3 py-2 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
                             >
                               <Eye className="h-3.5 w-3.5" />
                               Transcripción
@@ -580,7 +582,7 @@ export default function HistoryView({
                             <button
                               type="button"
                               onClick={() => onRepeatCaseFromScratch(session)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#006A63]/20 bg-[#D8F3EF] px-3 py-2 text-xs font-semibold text-[#004D47] hover:bg-[#D8F3EF]"
                               title="Iniciar este caso limpio desde cero"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
@@ -589,7 +591,7 @@ export default function HistoryView({
                             <button
                               type="button"
                               onClick={() => onDeleteSession(session.id)}
-                              className="rounded-lg border border-slate-200 p-2 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                              className="rounded-lg border border-[#DFD9D4] p-2 text-[#7A655F] hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                               title="Eliminar esta mediación del historial"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -608,35 +610,35 @@ export default function HistoryView({
 
       {/* Read-Only Session Inspector Modal (Transcript + Rotafolio + Convenio) */}
       {inspectSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-[#0F172A] px-5 py-4 text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1C1A]/45 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#DFD9D4] bg-white shadow-xl">
+            <div className="flex items-center justify-between gap-3 border-b border-[#DFD9D4] bg-[#F5F3F0] px-5 py-4">
               <div className="min-w-0">
-                <p className="text-[10px] font-bold tracking-widest text-emerald-400 uppercase">
+                <p className="text-[10px] font-semibold tracking-wider text-[#006A63] uppercase">
                   Registro Archivado (Solo Lectura)
                 </p>
-                <h2 className="truncate text-sm font-bold">
+                <h2 className="truncate font-display text-base font-semibold text-[#1B1C1A]">
                   {inspectSession.mediationCase.titulo}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setInspectSession(null)}
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1.5 text-[#55423D] hover:bg-[#EFEEEB] hover:text-[#1B1C1A]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* Modal Tabs */}
-            <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 p-1.5 text-xs font-semibold">
+            <div className="grid grid-cols-3 border-b border-[#DFD9D4] bg-[#FBF9F6] p-1.5 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setInspectTab("transcripcion")}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 ${
                   inspectTab === "transcripcion"
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600"
+                    ? "bg-white text-[#1B1C1A] shadow-2xs"
+                    : "text-[#55423D]"
                 }`}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
@@ -647,8 +649,8 @@ export default function HistoryView({
                 onClick={() => setInspectTab("rotafolio")}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 ${
                   inspectTab === "rotafolio"
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600"
+                    ? "bg-white text-[#1B1C1A] shadow-2xs"
+                    : "text-[#55423D]"
                 }`}
               >
                 <ClipboardList className="h-3.5 w-3.5" />
@@ -659,8 +661,8 @@ export default function HistoryView({
                 onClick={() => setInspectTab("convenio")}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 ${
                   inspectTab === "convenio"
-                    ? "bg-white text-slate-900 shadow-2xs"
-                    : "text-slate-600"
+                    ? "bg-white text-[#1B1C1A] shadow-2xs"
+                    : "text-[#55423D]"
                 }`}
               >
                 <FileSignature className="h-3.5 w-3.5" />
@@ -673,7 +675,7 @@ export default function HistoryView({
               {inspectTab === "transcripcion" && (
                 <div className="space-y-3">
                   {inspectSession.messages.length === 0 ? (
-                    <p className="text-center text-xs text-slate-400">
+                    <p className="text-center text-xs text-[#7A655F]">
                       Sin mensajes registrados.
                     </p>
                   ) : (
@@ -681,7 +683,7 @@ export default function HistoryView({
                       if (msg.sender === "system") {
                         return (
                           <div key={msg.id} className="text-center">
-                            <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-medium text-indigo-800">
+                            <span className="inline-block rounded-full bg-[#E0EFF8] px-3 py-1 text-[11px] font-medium text-[#00334F]">
                               {msg.content}
                             </span>
                           </div>
@@ -698,8 +700,8 @@ export default function HistoryView({
                           key={msg.id}
                           className={`rounded-xl border p-3 text-xs ${
                             isMed
-                              ? "border-slate-800 bg-slate-900 text-white"
-                              : "border-slate-200 bg-slate-50 text-slate-900"
+                              ? "border-[#5E1700] bg-[#5E1700] text-white"
+                              : "border-[#DFD9D4] bg-[#FBF9F6] text-[#1B1C1A]"
                           }`}
                         >
                           <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase opacity-75">
@@ -724,11 +726,11 @@ export default function HistoryView({
               {inspectTab === "rotafolio" && (
                 <div className="space-y-4 text-xs">
                   <div>
-                    <h3 className="mb-2 font-bold text-slate-900 uppercase">
+                    <h3 className="mb-2 font-bold text-[#1B1C1A] uppercase">
                       Agenda de Temas
                     </h3>
                     {inspectSession.rotafolio.agendaItems.length === 0 ? (
-                      <p className="text-slate-400">
+                      <p className="text-[#7A655F]">
                         No se registraron temas en la agenda.
                       </p>
                     ) : (
@@ -736,7 +738,7 @@ export default function HistoryView({
                         {inspectSession.rotafolio.agendaItems.map((item, i) => (
                           <li
                             key={item.id}
-                            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                            className="rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] px-3 py-2"
                           >
                             <strong>{i + 1}.</strong> {item.tema}{" "}
                             <span className="ml-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] uppercase">
@@ -748,11 +750,11 @@ export default function HistoryView({
                     )}
                   </div>
                   <div>
-                    <h3 className="mb-2 font-bold text-slate-900 uppercase">
+                    <h3 className="mb-2 font-bold text-[#1B1C1A] uppercase">
                       Matriz de Opciones
                     </h3>
                     {inspectSession.rotafolio.optionMatrix.length === 0 ? (
-                      <p className="text-slate-400">
+                      <p className="text-[#7A655F]">
                         No se registraron opciones en la matriz.
                       </p>
                     ) : (
@@ -760,16 +762,16 @@ export default function HistoryView({
                         {inspectSession.rotafolio.optionMatrix.map((row) => (
                           <div
                             key={row.id}
-                            className="rounded-lg border border-slate-200 p-3"
+                            className="rounded-lg border border-[#DFD9D4] p-3"
                           >
-                            <p className="font-bold text-slate-900">
+                            <p className="font-bold text-[#1B1C1A]">
                               [{row.tema}] {row.opcion}
                             </p>
-                            <p className="mt-1 text-slate-600">
+                            <p className="mt-1 text-[#55423D]">
                               Parte A: {row.posturaA || "—"} | Parte B:{" "}
                               {row.posturaB || "—"}
                             </p>
-                            <p className="mt-0.5 text-slate-500">
+                            <p className="mt-0.5 text-[#55423D]">
                               Viabilidad: {row.viabilidad || "—"}
                             </p>
                           </div>
@@ -783,21 +785,21 @@ export default function HistoryView({
               {inspectTab === "convenio" && (
                 <div className="space-y-4 text-xs">
                   <div>
-                    <h3 className="font-bold text-slate-900">Declaraciones</h3>
-                    <p className="mt-1 whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                    <h3 className="font-bold text-[#1B1C1A]">Declaraciones</h3>
+                    <p className="mt-1 whitespace-pre-wrap rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] p-3 text-[#1B1C1A]">
                       {inspectSession.convenio.declaraciones ||
                         "(Sin declaraciones redactadas)"}
                     </p>
                   </div>
                   <div>
-                    <h3 className="font-bold text-slate-900">Cláusulas</h3>
+                    <h3 className="font-bold text-[#1B1C1A]">Cláusulas</h3>
                     <div className="mt-1 space-y-2">
                       {inspectSession.convenio.clausulas.map((c, idx) => (
                         <div
                           key={c.id}
-                          className="rounded-lg border border-slate-200 bg-slate-50 p-3"
+                          className="rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] p-3"
                         >
-                          <p className="font-bold text-slate-800">
+                          <p className="font-bold text-[#1B1C1A]">
                             Cláusula {idx + 1}
                           </p>
                           <p>
@@ -814,22 +816,22 @@ export default function HistoryView({
                     </div>
                   </div>
                   <div>
-                    <h3 className="font-bold text-slate-900">
+                    <h3 className="font-bold text-[#1B1C1A]">
                       Plan B / Contingencia
                     </h3>
-                    <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                    <p className="mt-1 rounded-lg border border-[#DFD9D4] bg-[#FBF9F6] p-3 text-[#1B1C1A]">
                       {inspectSession.convenio.planContingencia || "—"}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-3 text-[11px]">
-                    <span className="rounded bg-slate-100 px-2.5 py-1 font-semibold">
+                    <span className="rounded bg-[#F5F3F0] px-2.5 py-1 font-semibold">
                       Cosa juzgada (Art. 98):{" "}
                       {inspectSession.convenio.avisoCosaJuzgadaConfirmado
                         ? "Confirmado ✓"
                         : "No marcado"}
                     </span>
                     {inspectSession.mediationCase.involucraNNA && (
-                      <span className="rounded bg-amber-100 px-2.5 py-1 font-semibold text-amber-900">
+                      <span className="rounded bg-[#FEF3C7] px-2.5 py-1 font-semibold text-[#78350F]">
                         Validación NNA (30 días hábiles):{" "}
                         {inspectSession.convenio.alertaValidacionNNAConfirmada
                           ? "Confirmado ✓"
@@ -841,7 +843,7 @@ export default function HistoryView({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+            <div className="flex items-center justify-end gap-2 border-t border-[#DFD9D4] bg-[#FBF9F6] px-5 py-3">
               <button
                 type="button"
                 onClick={() => {
@@ -849,14 +851,14 @@ export default function HistoryView({
                   setInspectSession(null);
                   onOpenReport(target);
                 }}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                className="rounded-lg bg-[#5E1700] px-4 py-2 text-xs font-bold text-white hover:bg-[#7C2D12]"
               >
                 Abrir Boleta de 20 Criterios
               </button>
               <button
                 type="button"
                 onClick={() => setInspectSession(null)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="rounded-lg border border-[#DFD9D4] bg-white px-4 py-2 text-xs font-semibold text-[#1B1C1A] hover:bg-[#F5F3F0]"
               >
                 Cerrar
               </button>

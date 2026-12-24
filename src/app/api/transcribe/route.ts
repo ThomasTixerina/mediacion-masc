@@ -16,6 +16,30 @@ import { requireApiAuth } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
 
+function sanitizeTranscript(raw: string | undefined): string {
+  const cleaned = normalizeMediationText(raw ?? "");
+  if (!cleaned) return "";
+
+  const lower = cleaned
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+
+  // Discard common silence/noise hallucination artifacts
+  if (
+    /^[\[<(]?\s*(silencio|ruido|noise|musica|inaudible|pausa)\s*[\]>)]?[.!]*$/i.test(
+      lower
+    ) ||
+    lower.includes("subtitulos realizados por") ||
+    lower.includes("amara.org")
+  ) {
+    return "";
+  }
+
+  return cleaned;
+}
+
 export async function POST(request: Request) {
   const startedAt = Date.now();
   try {
@@ -55,7 +79,7 @@ export async function POST(request: Request) {
             },
           },
           {
-            text: "Transcribe fielmente al español de México exactamente lo que dice la persona facilitadora en este audio de mediación (LGMASC). Devuelve únicamente el texto transcrito con buena puntuación natural, sin comentarios, sin comillas y sin agregar palabras que no se hayan dicho. Si el audio está en silencio o inaudible, devuelve una cadena vacía.",
+            text: "Transcribe fielmente al español de México exactamente lo que dice la persona facilitadora en este audio de mediación (LGMASC). Devuelve únicamente el texto transcrito con buena puntuación natural, sin comentarios, sin comillas y sin agregar palabras que no se hayan dicho. Si el audio contiene únicamente silencio, ruido ambiental, respiración, clics, eco muy bajo o audio ininteligible, devuelve EXACTAMENTE una cadena vacía sin inventar frases de relleno como 'Un momento', 'Gracias', 'Hola' o subtítulos.",
           },
         ],
       },
@@ -79,7 +103,7 @@ export async function POST(request: Request) {
         );
 
         recordWinningModel("transcribe", model);
-        const transcript = normalizeMediationText(response.text ?? "");
+        const transcript = sanitizeTranscript(response.text);
         return NextResponse.json({
           transcript,
           modelUsed: model,
@@ -101,7 +125,7 @@ export async function POST(request: Request) {
               model
             );
             recordWinningModel("transcribe", model);
-            const transcript = normalizeMediationText(retryRes.text ?? "");
+            const transcript = sanitizeTranscript(retryRes.text);
             return NextResponse.json({
               transcript,
               modelUsed: model,

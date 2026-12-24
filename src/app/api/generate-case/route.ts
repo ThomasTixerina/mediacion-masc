@@ -16,6 +16,44 @@ import {
 
 export const maxDuration = 60;
 
+function sanitizeOptionalString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function sanitizeOptionalStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const cleaned = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function sanitizeTemasPotencialesAgenda(
+  value: unknown
+): Array<{ tema: string; complejidad: "baja" | "media" | "alta" }> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const cleaned: Array<{ tema: string; complejidad: "baja" | "media" | "alta" }> = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const tema = sanitizeOptionalString(obj.tema);
+    if (!tema) continue;
+    const rawComp =
+      typeof obj.complejidad === "string"
+        ? obj.complejidad.trim().toLowerCase()
+        : "";
+    const complejidad: "baja" | "media" | "alta" =
+      rawComp === "baja" || rawComp === "media" || rawComp === "alta"
+        ? rawComp
+        : "media";
+    cleaned.push({ tema, complejidad });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 export async function POST(request: Request) {
   try {
     const authResult = await requireApiAuth();
@@ -49,15 +87,51 @@ Genera el caso estructurado completo en JSON respetando estrictamente la materia
 
     const parsed = parseModelJson(response.text) as Record<string, unknown>;
 
-    // Normalize minor numeric edge cases before strict Zod validation
+    // Normalize numeric edge cases and optional enriched fields before strict Zod validation
     for (const key of ["avatarA", "avatarB"] as const) {
       const av = parsed?.[key] as Record<string, unknown> | undefined;
-      if (av && typeof av.estresInicial === "number") {
-        av.estresInicial = Math.min(90, Math.max(30, Math.round(av.estresInicial)));
+      if (!av || typeof av !== "object") continue;
+
+      if (typeof av.estresInicial === "number") {
+        av.estresInicial = Math.min(
+          90,
+          Math.max(30, Math.round(av.estresInicial))
+        );
       }
-      if (av && typeof av.edad === "number") {
+      if (typeof av.edad === "number") {
         av.edad = Math.min(99, Math.max(18, Math.round(av.edad)));
       }
+
+      const contextoPrevio = sanitizeOptionalString(av.contextoPrevio);
+      if (contextoPrevio) av.contextoPrevio = contextoPrevio;
+      else delete av.contextoPrevio;
+
+      const trampaPruebaRealidad = sanitizeOptionalString(
+        av.trampaPruebaRealidad
+      );
+      if (trampaPruebaRealidad) av.trampaPruebaRealidad = trampaPruebaRealidad;
+      else delete av.trampaPruebaRealidad;
+
+      const tercerosAfectados = sanitizeOptionalStringArray(
+        av.tercerosAfectados
+      );
+      if (tercerosAfectados) av.tercerosAfectados = tercerosAfectados;
+      else delete av.tercerosAfectados;
+
+      const criteriosObjetivos = sanitizeOptionalStringArray(
+        av.criteriosObjetivos
+      );
+      if (criteriosObjetivos) av.criteriosObjetivos = criteriosObjetivos;
+      else delete av.criteriosObjetivos;
+    }
+
+    const temasPotencialesAgenda = sanitizeTemasPotencialesAgenda(
+      parsed.temasPotencialesAgenda
+    );
+    if (temasPotencialesAgenda) {
+      parsed.temasPotencialesAgenda = temasPotencialesAgenda;
+    } else {
+      delete parsed.temasPotencialesAgenda;
     }
 
     const validatedCase = GeneratedCaseSchema.parse(parsed);
